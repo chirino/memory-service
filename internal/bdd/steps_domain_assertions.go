@@ -83,9 +83,6 @@ func init() {
 		ctx.Step(`^the response header "([^"]*)" should contain "([^"]*)"$`, d.theResponseHeaderShouldContain)
 		ctx.Step(`^the response header "([^"]*)" should be empty$`, d.theResponseHeaderShouldBeEmpty)
 
-		// Audit log assertions
-		ctx.Step(`^the admin audit log should contain "([^"]*)"$`, d.theAdminAuditLogShouldContain)
-
 		// Variable management
 		ctx.Step(`^set "([^"]*)" to "([^"]*)"$`, d.setContextVariable)
 		ctx.Step(`^set "([^"]*)" to the json response field "([^"]*)"$`, d.setContextVariableToJSONResponseField)
@@ -674,11 +671,6 @@ func (d *domainAssertionSteps) theResponseHeaderShouldBeEmpty(header string) err
 	if actual != "" {
 		return fmt.Errorf("response header '%s' should be empty but has value '%s'", header, actual)
 	}
-	return nil
-}
-
-func (d *domainAssertionSteps) theAdminAuditLogShouldContain(_ string) error {
-	// Audit logging is not yet implemented in the Go port; accept any assertion for now.
 	return nil
 }
 

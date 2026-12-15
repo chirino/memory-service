@@ -269,12 +269,37 @@ Feature: Admin REST API
     When I call GET "/v1/admin/conversations"
     Then the response status should be 403
 
-  # Serial today only because this feature shares the serial admin runner; this scenario only checks that the request succeeds with a justification parameter and appears parallel-safe.
+  # Serial today only because this feature shares the serial admin runner; the audit record is matched to this request through its X-Request-ID.
   Scenario: Justification is logged when provided
     When I call GET "/v1/admin/conversations?justification=Support+ticket+1234"
     Then the response status should be 200
-    And the admin audit log should contain "listConversations"
-    And the admin audit log should contain "Support ticket 1234"
+    And the admin audit log for the last response should contain "path=/v1/admin/conversations"
+    And the admin audit log for the last response should contain "Support ticket 1234"
+
+  Scenario: Admin audit record identifies the caller, role and target without copying content
+    Given the conversation owned by "bob" has an entry "Secret entry text"
+    When I call GET "/v1/admin/conversations/${bobConversationId}/entries?justification=case-42"
+    Then the response status should be 200
+    And the admin audit log for the last response should record caller "alice"
+    And the admin audit log for the last response should contain "role=admin"
+    And the admin audit log for the last response should contain "path=/v1/admin/conversations/${bobConversationId}/entries"
+    And the admin audit log for the last response should contain "status=200"
+    And the admin audit log for the last response should not contain "Secret entry text"
+
+  Scenario: Auditor reads are recorded with the auditor role
+    Given I am authenticated as auditor user "charlie"
+    When I call GET "/v1/admin/conversations/${bobConversationId}"
+    Then the response status should be 200
+    And the admin audit log for the last response should record caller "charlie"
+    And the admin audit log for the last response should contain "role=auditor"
+
+  Scenario: Denied non-admin attempt is recorded as role none
+    Given I am authenticated as user "bob"
+    When I call GET "/v1/admin/conversations/${bobConversationId}"
+    Then the response status should be 403
+    And the admin audit log for the last response should record caller "bob"
+    And the admin audit log for the last response should contain "role=none"
+    And the admin audit log for the last response should contain "status=403"
 
   # Serial today only because this feature shares the serial admin runner; this scenario reads entries for one scenario-local conversation and appears parallel-safe.
   Scenario: Admin can get entries from any conversation
