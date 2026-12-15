@@ -247,8 +247,8 @@ Feature: Admin Attachments REST API
   Scenario: Justification is logged when listing attachments
     When I call GET "/v1/admin/attachments?justification=Compliance+audit+2024"
     Then the response status should be 200
-    And the admin audit log should contain "listAttachments"
-    And the admin audit log should contain "Compliance audit 2024"
+    And the admin audit log for the last response should contain "path=/v1/admin/attachments"
+    And the admin audit log for the last response should contain "Compliance audit 2024"
 
   # --- Cache Headers ---
 

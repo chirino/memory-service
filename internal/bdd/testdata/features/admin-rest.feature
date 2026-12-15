@@ -737,5 +737,5 @@ Feature: Admin REST API
   Scenario: Admin forks justification is logged
     When I call GET "/v1/admin/conversations/${bobConversationId}/forks?justification=Investigating+fork+history"
     Then the response status should be 200
-    And the admin audit log should contain "listForks"
-    And the admin audit log should contain "Investigating fork history"
+    And the admin audit log for the last response should contain "path=/v1/admin/conversations/${bobConversationId}/forks"
+    And the admin audit log for the last response should contain "Investigating fork history"
