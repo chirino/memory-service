@@ -194,6 +194,7 @@ func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 			}
 			log.Info("Admin audit",
 				"caller", c.GetString(ContextKeyUserID),
+				"clientID", c.GetString(ContextKeyClientID),
 				"role", role,
 				"method", c.Request.Method,
 				"path", c.Request.URL.Path,

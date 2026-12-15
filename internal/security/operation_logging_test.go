@@ -728,3 +728,46 @@ func TestGRPCOperationStreamStartRecordCarriesTraceContext(t *testing.T) {
 	require.Contains(t, startLog, "traceID="+traceID.String(),
 		"start record must carry traceID so long-lived streams are correlatable while active")
 }
+
+// Admin audit records must identify the authenticated client as well as the user,
+// including API-key-only service principals that have no user ID.
+func TestAdminAuditRecordsAuthenticatedClientAndUser(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name         string
+		userID       string
+		clientID     string
+		wantCaller   string
+		wantClientID string
+	}{
+		{name: "user and client", userID: "admin-user", clientID: "agent-client", wantCaller: `<admin-user>`, wantClientID: `clientID=agent-client`},
+		{name: "api-key-only service principal", userID: "", clientID: "ops-client", wantCaller: `Admin audit <>`, wantClientID: `clientID=ops-client`},
+		{name: "user without client", userID: "admin-user", clientID: "", wantCaller: `<admin-user>`, wantClientID: `clientID=""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			log.SetOutput(&output)
+			log.SetReportTimestamp(false)
+			t.Cleanup(func() {
+				log.SetOutput(os.Stderr)
+				log.SetReportTimestamp(true)
+			})
+
+			router := gin.New()
+			router.Use(RequestIDMiddleware(), AdminAuditMiddleware(false))
+			router.GET("/v1/admin/conversations/:conversationId", func(c *gin.Context) {
+				setGinIdentity(c, &Identity{UserID: tt.userID, ClientID: tt.clientID, Roles: map[string]bool{RoleAuditor: true}})
+				c.Status(http.StatusNoContent)
+			})
+			request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations/conversation-1", nil)
+			request.Header.Set(HeaderRequestID, "audit-client-request")
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			line := output.String()
+			for _, want := range []string{"Admin audit", tt.wantCaller, tt.wantClientID, "role=auditor", "requestId=audit-client-request", "path=/v1/admin/conversations/conversation-1"} {
+				require.Contains(t, line, want)
+			}
+		})
+	}
+}
