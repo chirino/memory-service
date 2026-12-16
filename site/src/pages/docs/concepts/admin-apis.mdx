@@ -1,10 +1,10 @@
 ---
 layout: ../../../layouts/DocsLayout.astro
 title: Admin APIs
-description: Administrative APIs for cross-user access, audit logging, and data lifecycle management in the Memory Service.
+description: Administrative APIs for global cross-user inspection, operational audit logging, and data lifecycle management in the Memory Service.
 ---
 
-Admin APIs give platform administrators and auditors elevated access to Memory Service data — across all users, including archived resources. Most administrative resources are available under the `/v1/admin/` path prefix. Episodic memory administration uses `/admin/v1/...` routes because memory APIs already reserve `/v1/memories` for agent-facing memory operations. Admin APIs require the `admin` or `auditor` role unless an endpoint documents a stricter role.
+Admin APIs give platform administrators and auditors elevated access to Memory Service data — across all users, including archived resources. This access is **global**: the roles are not tenant-scoped, and Memory Service has no per-tenant or per-conversation operator restriction. Any identity holding the `admin` or `auditor` role can inspect any user's data. Most administrative resources are available under the `/v1/admin/` path prefix. Episodic memory administration uses `/admin/v1/...` routes because memory APIs already reserve `/v1/memories` for agent-facing memory operations. Admin APIs require the `admin` or `auditor` role unless an endpoint documents a stricter role.
 
 ## How Admin APIs Differ from Regular APIs
 
@@ -12,13 +12,13 @@ The regular Agent APIs are scoped to the authenticated caller: a user can only s
 
 Key differences:
 
-| Aspect             | Regular APIs           | Admin APIs                            |
-| ------------------ | ---------------------- | ------------------------------------- |
-| Scope              | Caller's own resources | All users                             |
-| Archived resources | Hidden                 | Visible (with `archived=include`)     |
-| Role required      | Any authenticated user | `admin` or `auditor`                  |
-| Audit logging      | No                     | Yes — every call is logged            |
-| Justification      | Not applicable         | Optional (or required, if configured) |
+| Aspect             | Regular APIs           | Admin APIs                                          |
+| ------------------ | ---------------------- | --------------------------------------------------- |
+| Scope              | Caller's own resources | All users                                           |
+| Archived resources | Hidden                 | Visible (with `archived=include`)                   |
+| Role required      | Any authenticated user | `admin` or `auditor`                                |
+| Audit logging      | No                     | Yes — see [Audit Log Coverage](#audit-log-coverage) |
+| Justification      | Not applicable         | Optional (or required, if configured)               |
 
 ## Roles
 
@@ -32,9 +32,13 @@ There are three admin roles, each granting a different level of privilege:
 
 Roles can be assigned via OIDC token roles, explicit user lists, or API key client IDs. See the [Admin Access Configuration](/docs/configuration/#admin-access-configuration) section of the configuration guide for details.
 
+Because these roles are global, assign them only to dedicated operational identities. Never give `admin` or `auditor` to customer-facing users or to the client identity an end-user application uses. Trusting a client to assert user IDs does not grant it a role, and Admin APIs ignore the asserted user, so an application cannot reach Admin APIs by acting for a user who holds a role.
+
+The `indexer` role is not a general inspection role. It only reads unindexed history entries and writes their searchable text. It cannot call the Admin APIs on this page unless the identity also holds `admin` or `auditor`.
+
 ## Justification and Audit Logging
 
-Every admin API call is written to a structured audit log entry. This provides a tamper-evident record of who accessed what data and why.
+Admin API calls write a structured, metadata-only audit log entry that records who made the call, through which client, against which target, and why. The entry is an ordinary application log line. It is **not** an immutable, append-only, or tamper-evident audit trail: Memory Service does not sign, chain, or separately store these entries, so their integrity and retention depend on your log pipeline. If you need a stronger operator-read audit, ship these entries to write-once storage that you control.
 
 ### Providing a Justification
 
@@ -58,19 +62,57 @@ By default, `justification` is optional. Set `--admin-require-justification` (or
 
 ### Audit Log Format
 
-Each audit log entry is emitted as a structured `INFO`-level log message with the prefix `Admin audit` and the following fields:
+Each audit log entry is emitted as a structured `INFO`-level log message with the prefix `Admin audit`. The entries contain identifiers and metadata only. They never include conversation entries, memory values, search queries, request or response bodies, or credentials.
 
-| Field           | Description                                         |
-| --------------- | --------------------------------------------------- |
-| `caller`        | The admin's user ID (or API key client ID)          |
-| `role`          | The admin role used (`admin`, `auditor`, `indexer`) |
-| `method`        | The HTTP method (GET, POST, DELETE, etc.)           |
-| `path`          | The request path                                    |
-| `status`        | The HTTP response status code                       |
-| `clientIP`      | The client's IP address                             |
-| `justification` | The justification string (if provided)              |
+| Field                                   | REST | gRPC | Description                                                                                                                           |
+| --------------------------------------- | ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `caller`                                | Yes  | Yes  | The authenticated user ID. Empty for an API-key-only service principal. In text output the logger renders this key as `<user>`.       |
+| `clientID`                              | Yes  | Yes  | The authenticated client ID (API-key client or OIDC client). Never taken from request text.                                           |
+| `role`                                  | Yes  | Yes  | The effective admin role: `admin`, `auditor`, or `none` when the caller was denied.                                                   |
+| `method`, `path`                        | Yes  | No   | HTTP method and request path. The path contains the target resource ID.                                                               |
+| `operation`                             | No   | Yes  | The gRPC method, for example `grpc /memory.v1.AdminConversationsService/GetConversation`.                                             |
+| `status`                                | Yes  | Yes  | HTTP status code for REST; gRPC status code name for gRPC (`OK`, `PermissionDenied`, ...).                                            |
+| `requestId` (REST) / `requestID` (gRPC) | Yes  | Yes  | The request ID, also returned in the `X-Request-ID` header or `x-request-id` metadata. Correlates the entry with the operation event. |
+| `conversationID`, `entryID`, `memoryID` | No   | Yes  | Target resource IDs for gRPC calls, logged only when they are valid UUIDs.                                                            |
+| `clientIP`                              | Yes  | No   | The client's IP address.                                                                                                              |
+| `justification`                         | Yes  | Yes  | The justification string, if provided.                                                                                                |
+
+The REST and gRPC entries identify the same things but are not identical: the key spelling for the request ID differs, and REST identifies the target through `path` while gRPC logs the target IDs directly.
+
+Representative entries captured from the BDD test suite, as written by the default text log format (the user names carry a per-scenario suffix added by the test harness):
+
+```text
+# REST: an auditor reads a conversation
+INFO Admin audit <charlie-aee64f5f> clientID="" role=auditor method=GET path=/v1/admin/conversations/016efa84-e815-4052-8025-75221424e6ee status=200 requestId=fc6d47d2-12d2-489f-8457-03e7c1a6f23a clientIP=127.0.0.1 justification=""
+
+# REST: an API-key-only admin client
+INFO Admin audit <> clientID=agent role=admin method=GET path=/v1/admin/conversations status=200 requestId=e14fad78-b4bc-4d4e-a540-8263cd5a7e83 clientIP=127.0.0.1 justification="service inspection"
+
+# gRPC: an admin reads a conversation with a justification
+INFO Admin audit <alice> clientID="" role=admin operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=OK requestID=135db745-51d1-4644-8160-5394e86b014d conversationID=3c318075-cad0-4384-8969-04d8822d69b8 justification=grpc-case-42
+
+# gRPC: a non-admin attempt is denied and recorded with role=none
+INFO Admin audit <bob> clientID="" role=none operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=PermissionDenied requestID=9b579272-6a71-4ca3-94de-b31fb2f952b2 conversationID=5ef5fe07-a80f-4fd2-99bf-4d5123d1a8c2 justification=""
+```
+
+A denied call returns the normal `403` (REST) or `PERMISSION_DENIED` (gRPC) error and no protected content.
 
 The log level is controlled via the `MEMORY_SERVICE_LOG_LEVEL` environment variable (default: `info`). To route admin audit entries to a separate sink, filter on the `Admin audit` message prefix in your log aggregation pipeline.
+
+### Audit Log Coverage
+
+`Admin audit` entries are written for:
+
+- every REST request under `/v1/admin/` and `/admin/v1/`, including denied and failed requests;
+- gRPC calls to `AdminConversationsService`, `AdminEntriesService`, and `AdminMemoriesService`, including denied calls that reach the service;
+- admin event streams, memory-kind administration, and `SubscribeEvents` with admin scope, which write their own entries (the gRPC event stream entry is written only when a justification is supplied).
+
+Not every administrative call produces an `Admin audit` entry:
+
+- A gRPC request that fails authentication is rejected before the audit entry is written. REST records such a request with `role=none`. For gRPC, use the operation event described below.
+- `AdminCheckpointService` is processor machinery rather than operator inspection and is not audited this way.
+
+Admin requests, including those above, also produce a canonical operation event with the same request ID. It records the user, client, request ID, and target IDs but not the justification. See [Service Configuration](/docs/configuration/) for operation events. Admin audit entries and operation events serve different purposes: the audit entry records an operator's access and stated reason, and the operation event records operational behavior and failures.
 
 ## Reading Data Across Users
 
