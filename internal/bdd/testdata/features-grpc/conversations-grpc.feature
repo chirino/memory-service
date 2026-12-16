@@ -455,3 +455,19 @@ Feature: Conversations gRPC API
     role=admin
     conversationID=${conversationId}
     """
+
+  Scenario: Non-admin cannot list conversations through the admin gRPC service
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminConversationsService/ListConversations" with body:
+    """
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "conversations"
+    And an admin audit record should contain all of:
+    """
+    <bob
+    role=none
+    ListConversations
+    status=PermissionDenied
+    """
