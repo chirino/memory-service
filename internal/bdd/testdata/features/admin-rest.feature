@@ -739,3 +739,10 @@ Feature: Admin REST API
     Then the response status should be 200
     And the admin audit log for the last response should contain "path=/v1/admin/conversations/${bobConversationId}/forks"
     And the admin audit log for the last response should contain "Investigating fork history"
+
+  Scenario: Unauthenticated admin request is audited as role none with no content
+    Given I am not authenticated
+    When I call GET "/v1/admin/conversations"
+    Then the response status should be 401
+    And the admin audit log for the last response should contain "role=none"
+    And the admin audit log for the last response should contain "status=401"
