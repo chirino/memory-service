@@ -42,6 +42,12 @@ func (c *adminAuditCapture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (c *adminAuditCapture) snapshot() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.lines...)
+}
+
 func (c *adminAuditCapture) forRequest(requestID string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -61,6 +67,8 @@ func init() {
 		})
 		a := &adminAuditSteps{s: s}
 		ctx.Step(`^the admin audit log for the last response should contain "((?:\\.|[^"])*)"$`, a.shouldContain)
+		ctx.Step(`^an admin audit record should contain all of:$`, a.recordShouldContainAll)
+		ctx.Step(`^no admin audit record should contain all of:$`, a.noRecordShouldContainAll)
 		ctx.Step(`^the admin audit log for the last response should record caller "([^"]*)"$`, a.shouldRecordCaller)
 		ctx.Step(`^the admin audit log for the last response should not contain "((?:\\.|[^"])*)"$`, a.shouldNotContain)
 	})
@@ -136,4 +144,62 @@ func (a *adminAuditSteps) shouldRecordCaller(user string) error {
 		}
 	}
 	return fmt.Errorf("admin audit record for request %q does not record caller %q; records: %v", requestID, isolated, lines)
+}
+
+// matchingAuditRecords returns captured audit lines that contain every fragment of the
+// DocString (one fragment per line, variables expanded). Used for gRPC, where the
+// response trailer carrying the request ID is not exposed to the scenario; scenario-unique
+// target IDs make the match specific.
+func (a *adminAuditSteps) matchingAuditRecords(doc *godog.DocString) ([]string, []string, error) {
+	var fragments []string
+	for _, raw := range strings.Split(doc.Content, "\n") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		expanded, err := a.s.Expand(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		fragments = append(fragments, expanded)
+	}
+	if len(fragments) == 0 {
+		return nil, nil, fmt.Errorf("no audit record fragments provided")
+	}
+	var matched []string
+	for _, line := range adminAudit.snapshot() {
+		all := true
+		for _, fragment := range fragments {
+			if !strings.Contains(line, fragment) {
+				all = false
+				break
+			}
+		}
+		if all {
+			matched = append(matched, line)
+		}
+	}
+	return fragments, matched, nil
+}
+
+func (a *adminAuditSteps) recordShouldContainAll(doc *godog.DocString) error {
+	fragments, matched, err := a.matchingAuditRecords(doc)
+	if err != nil {
+		return err
+	}
+	if len(matched) == 0 {
+		return fmt.Errorf("no admin audit record contains all of %q", fragments)
+	}
+	return nil
+}
+
+func (a *adminAuditSteps) noRecordShouldContainAll(doc *godog.DocString) error {
+	fragments, matched, err := a.matchingAuditRecords(doc)
+	if err != nil {
+		return err
+	}
+	if len(matched) > 0 {
+		return fmt.Errorf("unexpected admin audit record containing all of %q: %v", fragments, matched)
+	}
+	return nil
 }

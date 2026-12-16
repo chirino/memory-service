@@ -483,6 +483,8 @@ func BuildServer(ctx context.Context, cfg *config.Config) (*Server, error) {
 			security.GRPCOperationUnaryInterceptor(),
 			security.GRPCSourceRateLimitUnaryInterceptor(rateLimiter),
 			security.GRPCUnaryInterceptorWithRateLimiter(resolver, rateLimiter),
+			// Must follow authentication so the caller identity is available to the audit record.
+			security.GRPCAdminAuditUnaryInterceptor(),
 			userIDAsserter.GRPCUnaryInterceptor(),
 			security.GRPCIdentityRateLimitUnaryInterceptor(rateLimiter),
 			maxPageSizeUnaryInterceptor(cfg),

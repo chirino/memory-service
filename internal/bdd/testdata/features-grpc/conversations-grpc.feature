@@ -398,3 +398,60 @@ Feature: Conversations gRPC API
     """
     Then the gRPC response should not have an error
     And the gRPC response field "archived" should be true
+
+  Scenario: Admin gRPC inspection is recorded with principal, role, target and justification
+    Given there is a conversation owned by "bob"
+    And I am authenticated as admin user "alice"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    justification: "grpc-case-42"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    <alice
+    role=admin
+    status=OK
+    /memory.v1.AdminConversationsService/GetConversation
+    conversationID=${conversationId}
+    justification=grpc-case-42
+    """
+
+  Scenario: Auditor gRPC inspection is recorded with the auditor role
+    Given there is a conversation owned by "bob"
+    And I am authenticated as auditor user "charlie"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    <charlie
+    role=auditor
+    conversationID=${conversationId}
+    """
+
+  Scenario: Denied non-admin gRPC inspection is recorded as role none and returns no content
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "id"
+    And an admin audit record should contain all of:
+    """
+    <bob
+    role=none
+    status=PermissionDenied
+    conversationID=${conversationId}
+    """
+    And no admin audit record should contain all of:
+    """
+    <bob
+    role=admin
+    conversationID=${conversationId}
+    """
