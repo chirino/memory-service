@@ -7305,7 +7305,7 @@ func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stre
 				"clientID", getClientID(stream.Context()),
 				"operation", "grpc /memory.v1.EventStreamService/SubscribeEvents",
 				"requestID", security.RequestIDFromContext(stream.Context()),
-				"justification", justification,
+				"justification", security.BoundAuditJustification(justification),
 			)
 		}
 	}
@@ -8303,7 +8303,7 @@ func (s *AdminMemoryKindServer) requireAdmin(ctx context.Context, operation, jus
 		"role", security.RoleAdmin,
 		"operation", "grpc "+operation,
 		"requestID", security.RequestIDFromContext(ctx),
-		"justification", strings.TrimSpace(justification),
+		"justification", security.BoundAuditJustification(justification),
 	)
 	return nil
 }

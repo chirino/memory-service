@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -614,4 +615,33 @@ func TestAdminMemoryKindAuditRecordsClientAndRequestID(t *testing.T) {
 	for _, want := range []string{"Admin audit", "<alice>", "clientID=", "role=admin", "requestID=", "ListMemoryKindVersions", "ticket-9"} {
 		require.Contains(t, text, want)
 	}
+}
+
+func TestAdminMemoryKindAuditBoundsJustification(t *testing.T) {
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	log.SetReportTimestamp(false)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetReportTimestamp(true)
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Mode = config.ModeTesting
+	cfg.LocalUserID = "alice"
+	cfg.UnixSocketAuth = "local"
+	cfg.AdminUsers = "alice"
+	resolver, err := security.NewTokenResolver(&cfg)
+	require.NoError(t, err)
+	server := &AdminMemoryKindServer{Config: &cfg}
+	interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
+	long := strings.Repeat("x", 5000)
+	_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+		return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", long)
+	})
+	require.NoError(t, err)
+
+	text := output.String()
+	require.Contains(t, text, "[truncated]")
+	require.Less(t, len(text), 2000)
 }

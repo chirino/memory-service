@@ -125,7 +125,7 @@ func HandleAdminSSEEvents(c *gin.Context, store registrystore.MemoryStore, episo
 		"clientID", security.GetClientID(c),
 		"action", "event_stream_open",
 		"requestId", security.RequestIDFromGin(c),
-		"justification", justification,
+		"justification", security.BoundAuditJustification(justification),
 	)
 	operation := security.OperationEventFromGin(c)
 	if operation != nil {
@@ -270,7 +270,7 @@ streamLoop:
 					"clientID", security.GetClientID(c),
 					"action", "event_stream_active",
 					"requestId", security.RequestIDFromGin(c),
-					"justification", justification,
+					"justification", security.BoundAuditJustification(justification),
 				)
 
 			case event, ok := <-sub:
