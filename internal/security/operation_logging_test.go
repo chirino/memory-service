@@ -823,3 +823,29 @@ func TestAdminAuditRecordsJustificationRejectedRequests(t *testing.T) {
 		require.Empty(t, output.String())
 	})
 }
+
+func TestAdminAuditRESTBoundsLoggedJustificationOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	log.SetReportTimestamp(false)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetReportTimestamp(true)
+	})
+	seen := ""
+	router := gin.New()
+	router.Use(RequestIDMiddleware(), AdminAuditMiddleware(true))
+	router.GET("/v1/admin/conversations", func(c *gin.Context) {
+		seen = c.Query("justification")
+		c.Status(http.StatusNoContent)
+	})
+	oversized := strings.Repeat("y", maxAuditJustificationRunes*3)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/admin/conversations?justification="+oversized, nil))
+
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+	require.Equal(t, oversized, seen, "the request must still see the full justification")
+	require.Contains(t, output.String(), "[truncated]")
+	require.Less(t, output.Len(), maxAuditJustificationRunes+600)
+}

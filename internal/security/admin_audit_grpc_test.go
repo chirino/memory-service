@@ -218,3 +218,23 @@ func TestGRPCAdminAuditRecordsEntryAndMemoryTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestBoundAuditJustificationTruncatesOnlyOversizedValues(t *testing.T) {
+	require.Equal(t, "ticket-1", BoundAuditJustification("  ticket-1 "))
+	exact := strings.Repeat("é", maxAuditJustificationRunes)
+	require.Equal(t, exact, BoundAuditJustification(exact))
+	long := strings.Repeat("é", maxAuditJustificationRunes+500)
+	bounded := BoundAuditJustification(long)
+	require.True(t, strings.HasSuffix(bounded, "…[truncated]"))
+	require.Equal(t, strings.Repeat("é", maxAuditJustificationRunes)+"…[truncated]", bounded)
+
+	output := captureAuditLog(t)
+	oversized := strings.Repeat("x", maxAuditJustificationRunes*4)
+	ctx := auditCtx(t, &Identity{UserID: "admin", Roles: map[string]bool{RoleAdmin: true}})
+	_, err := GRPCAdminAuditUnaryInterceptor()(ctx, &pb.AdminListConversationsRequest{Justification: &oversized},
+		&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/ListConversations"},
+		func(context.Context, any) (any, error) { return nil, nil })
+	require.NoError(t, err)
+	require.Less(t, output.Len(), maxAuditJustificationRunes+600)
+	require.Contains(t, output.String(), "[truncated]")
+}

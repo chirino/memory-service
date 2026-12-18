@@ -118,5 +118,5 @@ func grpcJustification(req any) string {
 	if field == nil || field.Kind() != protoreflect.StringKind || field.IsList() || !reflection.Has(field) {
 		return ""
 	}
-	return strings.TrimSpace(reflection.Get(field).String())
+	return BoundAuditJustification(reflection.Get(field).String())
 }
