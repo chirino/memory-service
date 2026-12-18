@@ -104,3 +104,38 @@ Feature: No-OIDC API key authentication over gRPC
     archived: true
     """
     Then the gRPC response should have status "UNAUTHENTICATED"
+
+  Scenario: Required justification is enforced on admin gRPC conversation and memory reads
+    Given API key "agent-api-key-1" maps to client "agent"
+    And client "agent" has the "admin" role
+    And admin justification is required
+    And memory-service is running with API keys and no OIDC
+    And I authenticate with only API key header "agent-api-key-1"
+    When I send gRPC request "AdminConversationsService/ListConversations" with body:
+    """
+    """
+    Then the gRPC response should have status "INVALID_ARGUMENT"
+    When I send gRPC request "AdminConversationsService/ListConversations" with body:
+    """
+    justification: "case-9"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    clientID=agent
+    role=admin
+    status=OK
+    justification=case-9
+    """
+
+  Scenario: Required justification is not enforced on the admin gRPC entries service
+    Given API key "agent-api-key-1" maps to client "agent"
+    And client "agent" has the "admin" role
+    And admin justification is required
+    And memory-service is running with API keys and no OIDC
+    And I authenticate with only API key header "agent-api-key-1"
+    When I send gRPC request "AdminEntriesService/ListEntries" with body:
+    """
+    conversation_id: "audit-justification-gap"
+    """
+    Then the gRPC response should have status "NOT_FOUND"

@@ -771,3 +771,55 @@ func TestAdminAuditRecordsAuthenticatedClientAndUser(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminAuditRecordsJustificationRejectedRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	build := func(requireJustification bool) (*gin.Engine, *bytes.Buffer) {
+		var output bytes.Buffer
+		log.SetOutput(&output)
+		log.SetReportTimestamp(false)
+		t.Cleanup(func() {
+			log.SetOutput(os.Stderr)
+			log.SetReportTimestamp(true)
+		})
+		router := gin.New()
+		router.Use(RequestIDMiddleware(), AdminAuditMiddleware(requireJustification))
+		router.GET("/v1/admin/conversations", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/v1/conversations", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		return router, &output
+	}
+
+	t.Run("missing justification is rejected with 400 and recorded", func(t *testing.T) {
+		router, output := build(true)
+		request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations", nil)
+		request.Header.Set(HeaderRequestID, "rejected-request")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusBadRequest, recorder.Code, "response behavior must be unchanged")
+		for _, want := range []string{"Admin audit", "role=none", "status=400", "requestId=rejected-request", "path=/v1/admin/conversations"} {
+			require.Contains(t, output.String(), want)
+		}
+		require.Equal(t, 1, strings.Count(output.String(), "Admin audit"))
+	})
+
+	t.Run("supplied justification passes through and is recorded once", func(t *testing.T) {
+		router, output := build(true)
+		request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations?justification=ticket-1", nil)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusNoContent, recorder.Code)
+		require.Contains(t, output.String(), "justification=ticket-1")
+		require.Equal(t, 1, strings.Count(output.String(), "Admin audit"))
+	})
+
+	t.Run("non-admin paths are never audited", func(t *testing.T) {
+		router, output := build(true)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/conversations", nil))
+
+		require.Equal(t, http.StatusNoContent, recorder.Code)
+		require.Empty(t, output.String())
+	})
+}

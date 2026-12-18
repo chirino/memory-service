@@ -170,39 +170,42 @@ func enrichGinOperationEvent(c *gin.Context, event *operationevent.Event) {
 func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		isAdminPath := strings.HasPrefix(c.Request.URL.Path, "/v1/admin") || strings.HasPrefix(c.Request.URL.Path, "/admin/v1")
-		if isAdminPath {
-			justification := c.Query("justification")
-			if justification == "" {
-				justification = c.GetHeader("X-Justification")
-			}
-			if requireJustification && justification == "" {
-				c.AbortWithStatusJSON(400, gin.H{"error": "justification is required"})
-				return
-			}
+		if !isAdminPath {
+			c.Next()
+			return
+		}
+
+		justification := c.Query("justification")
+		if justification == "" {
+			justification = c.GetHeader("X-Justification")
+		}
+		if requireJustification && justification == "" {
+			// The request is rejected before authentication runs, so no principal is known yet.
+			// Still record the attempt (path, request ID, source IP, status) so it is traceable.
+			c.AbortWithStatusJSON(400, gin.H{"error": "justification is required"})
+			logRESTAdminAudit(c, justification)
+			return
 		}
 
 		c.Next()
-
-		if isAdminPath {
-			justification := c.Query("justification")
-			if justification == "" {
-				justification = c.GetHeader("X-Justification")
-			}
-			role := EffectiveAdminRole(c)
-			if role == "" {
-				role = "none"
-			}
-			log.Info("Admin audit",
-				"caller", c.GetString(ContextKeyUserID),
-				"clientID", c.GetString(ContextKeyClientID),
-				"role", role,
-				"method", c.Request.Method,
-				"path", c.Request.URL.Path,
-				"status", c.Writer.Status(),
-				"requestId", RequestIDFromGin(c),
-				"clientIP", c.ClientIP(),
-				"justification", justification,
-			)
-		}
+		logRESTAdminAudit(c, justification)
 	}
+}
+
+func logRESTAdminAudit(c *gin.Context, justification string) {
+	role := EffectiveAdminRole(c)
+	if role == "" {
+		role = "none"
+	}
+	log.Info("Admin audit",
+		"caller", c.GetString(ContextKeyUserID),
+		"clientID", c.GetString(ContextKeyClientID),
+		"role", role,
+		"method", c.Request.Method,
+		"path", c.Request.URL.Path,
+		"status", c.Writer.Status(),
+		"requestId", RequestIDFromGin(c),
+		"clientIP", c.ClientIP(),
+		"justification", justification,
+	)
 }

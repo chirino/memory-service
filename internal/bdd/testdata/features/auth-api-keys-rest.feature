@@ -72,3 +72,18 @@ Feature: No-OIDC API key authentication
     And the admin audit log for the last response should contain "clientID=agent"
     And the admin audit log for the last response should contain "role=admin"
     And the admin audit log for the last response should contain "service inspection"
+
+  Scenario: Required justification rejects an admin request and the attempt is still audited
+    Given API key "agent-api-key-1" maps to client "agent"
+    And client "agent" has the "admin" role
+    And admin justification is required
+    And memory-service is running with API keys and no OIDC
+    And I authenticate with only API key header "agent-api-key-1"
+    When I call GET "/v1/admin/conversations"
+    Then the response status should be 400
+    And the admin audit log for the last response should contain "status=400"
+    And the admin audit log for the last response should contain "path=/v1/admin/conversations"
+    Given I authenticate with only API key header "agent-api-key-1"
+    When I call GET "/v1/admin/conversations?justification=case-9"
+    Then the response status should be 200
+    And the admin audit log for the last response should contain "case-9"
