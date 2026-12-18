@@ -58,7 +58,7 @@ curl -X PATCH "http://localhost:8080/v1/admin/conversations/{id}" \
 
 ### Requiring Justification
 
-By default, `justification` is optional. Set `--admin-require-justification` (or `MEMORY_SERVICE_ADMIN_REQUIRE_JUSTIFICATION=true`) to make it mandatory — any admin call without a justification will receive a `400 Bad Request` response. This is recommended for regulated environments.
+By default, `justification` is optional. Set `--admin-require-justification` (or `MEMORY_SERVICE_ADMIN_REQUIRE_JUSTIFICATION=true`) to make it mandatory. A REST admin call without a justification receives a `400 Bad Request` response, and the rejected attempt is still written to the audit log. Over gRPC, a missing justification is rejected with `INVALID_ARGUMENT` by `AdminConversationsService`, `AdminMemoriesService`, `AdminMemoryKindService`, and admin `SubscribeEvents`. **`AdminEntriesService` does not enforce it**: `ListEntries` has no `justification` field, and `GetEntry` accepts one but does not require it. Do not rely on this setting to gate gRPC entry reads. This is recommended for regulated environments.
 
 ### Audit Log Format
 
@@ -97,13 +97,23 @@ INFO Admin audit <bob> clientID="" role=none operation="grpc /memory.v1.AdminCon
 
 A denied call returns the normal `403` (REST) or `PERMISSION_DENIED` (gRPC) error and no protected content.
 
+The justification written to any `Admin audit` entry is truncated to 1024 characters; the request itself still carries the full value.
+
+The table describes the REST middleware and the gRPC interceptor. Three other sites write their own `Admin audit` entries with a smaller field set:
+
+| Site                                         | Fields recorded                                                                                                                                                                                                      |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| REST admin event stream (`/v1/admin/events`) | `caller`, `clientID`, `action` (`event_stream_open`, `event_stream_active`), `requestId`, `justification`. No `role`, `method`, or `path`. The REST middleware also writes its own full record for the same request. |
+| gRPC `AdminMemoryKindService`                | `caller`, `clientID`, `role` (always `admin`), `operation`, `requestID`, `justification`. No target ID or status.                                                                                                    |
+| gRPC `SubscribeEvents` with admin scope      | `caller`, `clientID`, `operation`, `requestID`, `justification`. Written only when a justification is supplied. No `role`.                                                                                           |
+
 The log level is controlled via the `MEMORY_SERVICE_LOG_LEVEL` environment variable (default: `info`). To route admin audit entries to a separate sink, filter on the `Admin audit` message prefix in your log aggregation pipeline.
 
 ### Audit Log Coverage
 
 `Admin audit` entries are written for:
 
-- every REST request under `/v1/admin/` and `/admin/v1/`, including denied and failed requests;
+- every REST request under `/v1/admin/` and `/admin/v1/`, including unauthenticated, denied, failed, and justification-rejected requests;
 - gRPC calls to `AdminConversationsService`, `AdminEntriesService`, and `AdminMemoriesService`, including denied calls that reach the service;
 - admin event streams, memory-kind administration, and `SubscribeEvents` with admin scope, which write their own entries (the gRPC event stream entry is written only when a justification is supplied).
 
@@ -111,6 +121,7 @@ Not every administrative call produces an `Admin audit` entry:
 
 - A gRPC request that fails authentication is rejected before the audit entry is written. REST records such a request with `role=none`. For gRPC, use the operation event described below.
 - `AdminCheckpointService` is processor machinery rather than operator inspection and is not audited this way.
+- **Indexer reads are not audited.** `GET /v1/conversations/unindexed` and gRPC `SearchService.ListUnindexedEntries` return decrypted, full entry content for all users to an identity holding `indexer` or `admin`. They sit outside the admin route prefixes and the audited gRPC services, so they write no `Admin audit` entry and accept no justification. They still produce the canonical operation event. Treat the `indexer` role as sensitive data access and restrict it accordingly.
 
 Admin requests, including those above, also produce a canonical operation event with the same request ID. It records the user, client, request ID, and target IDs but not the justification. See [Service Configuration](/docs/configuration/) for operation events. Admin audit entries and operation events serve different purposes: the audit entry records an operator's access and stated reason, and the operation event records operational behavior and failures.
 
