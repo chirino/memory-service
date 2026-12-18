@@ -146,6 +146,16 @@ func (a *adminAuditSteps) shouldRecordCaller(user string) error {
 	return fmt.Errorf("admin audit record for request %q does not record caller %q; records: %v", requestID, isolated, lines)
 }
 
+// anchorIsolatedCaller turns a "<user>" fragment into the scenario-isolated, fully delimited
+// caller token ("<user-<scenarioUID>>"), so "<bob>" cannot match another scenario's "<bob-...>"
+// or a different user such as "<bobby-...>". Text log output renders the caller key as "<value>".
+func (a *adminAuditSteps) anchorIsolatedCaller(fragment string) string {
+	if len(fragment) > 2 && strings.HasPrefix(fragment, "<") && strings.HasSuffix(fragment, ">") {
+		return "<" + a.s.IsolatedUser(fragment[1:len(fragment)-1]) + ">"
+	}
+	return fragment
+}
+
 // matchingAuditRecords returns captured audit lines that contain every fragment of the
 // DocString (one fragment per line, variables expanded). Used for gRPC, where the
 // response trailer carrying the request ID is not exposed to the scenario; scenario-unique
@@ -161,6 +171,7 @@ func (a *adminAuditSteps) matchingAuditRecords(doc *godog.DocString) ([]string, 
 		if err != nil {
 			return nil, nil, err
 		}
+		expanded = a.anchorIsolatedCaller(expanded)
 		fragments = append(fragments, expanded)
 	}
 	if len(fragments) == 0 {
