@@ -64,18 +64,18 @@ By default, `justification` is optional. Set `--admin-require-justification` (or
 
 Each audit log entry is emitted as a structured `INFO`-level log message with the prefix `Admin audit`. The entries contain identifiers and metadata only. They never include conversation entries, memory values, search queries, request or response bodies, or credentials.
 
-| Field                                   | REST | gRPC | Description                                                                                                                           |
-| --------------------------------------- | ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `caller`                                | Yes  | Yes  | The authenticated user ID. Empty for an API-key-only service principal. In text output the logger renders this key as `<user>`.       |
-| `clientID`                              | Yes  | Yes  | The authenticated client ID (API-key client or OIDC client). Never taken from request text.                                           |
-| `role`                                  | Yes  | Yes  | The effective admin role: `admin`, `auditor`, or `none` when the caller was denied.                                                   |
-| `method`, `path`                        | Yes  | No   | HTTP method and request path. The path contains the target resource ID.                                                               |
-| `operation`                             | No   | Yes  | The gRPC method, for example `grpc /memory.v1.AdminConversationsService/GetConversation`.                                             |
-| `status`                                | Yes  | Yes  | HTTP status code for REST; gRPC status code name for gRPC (`OK`, `PermissionDenied`, ...).                                            |
-| `requestId` (REST) / `requestID` (gRPC) | Yes  | Yes  | The request ID, also returned in the `X-Request-ID` header or `x-request-id` metadata. Correlates the entry with the operation event. |
-| `conversationID`, `entryID`, `memoryID` | No   | Yes  | Target resource IDs for gRPC calls, logged only when they are valid UUIDs.                                                            |
-| `clientIP`                              | Yes  | No   | The client's IP address.                                                                                                              |
-| `justification`                         | Yes  | Yes  | The justification string, if provided.                                                                                                |
+| Field                                   | REST | gRPC | Description                                                                                                                                                                  |
+| --------------------------------------- | ---- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `caller`                                | Yes  | Yes  | The authenticated user ID. Empty for an API-key-only service principal. In text output the logger renders this key as `<user>`.                                              |
+| `clientID`                              | Yes  | Yes  | The authenticated client ID (API-key client or OIDC client). Never taken from request text.                                                                                  |
+| `role`                                  | Yes  | Yes  | The effective admin role: `admin`, `auditor`, or `none` when the caller was denied.                                                                                          |
+| `method`, `path`                        | Yes  | No   | HTTP method and request path. The path contains the target resource ID.                                                                                                      |
+| `operation`                             | No   | Yes  | The gRPC method, for example `grpc /memory.v1.AdminConversationsService/GetConversation`.                                                                                    |
+| `status`                                | Yes  | Yes  | HTTP status code for REST; gRPC status code name for gRPC (`OK`, `PermissionDenied`, ...).                                                                                   |
+| `requestId` (REST) / `requestID` (gRPC) | Yes  | Yes  | The request ID, also returned in the `X-Request-ID` header or `x-request-id` metadata. Correlates the entry with the operation event.                                        |
+| `conversationID`, `entryID`, `memoryID` | No   | Yes  | Target resource IDs for gRPC calls. Client-supplied string IDs are logged as-is; an ID that is empty, longer than 128 characters, or contains control characters is omitted. |
+| `clientIP`                              | Yes  | No   | The client's IP address.                                                                                                                                                     |
+| `justification`                         | Yes  | Yes  | The justification string, if provided.                                                                                                                                       |
 
 The REST and gRPC entries identify the same things but are not identical: the key spelling for the request ID differs, and REST identifies the target through `path` while gRPC logs the target IDs directly.
 

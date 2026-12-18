@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/log"
@@ -88,7 +89,7 @@ func TestGRPCAdminAuditRecordsAdminRoleWhenBothRolesResolved(t *testing.T) {
 	require.Contains(t, output.String(), "clientID=svc")
 }
 
-func TestGRPCAdminAuditDoesNotLogPayloadsOrUnvalidatedTargets(t *testing.T) {
+func TestGRPCAdminAuditDoesNotLogPayloads(t *testing.T) {
 	output := captureAuditLog(t)
 	ctx := auditCtx(t, &Identity{UserID: "admin", Roles: map[string]bool{RoleAdmin: true}})
 	secret := "SECRET-QUERY-TEXT"
@@ -100,15 +101,38 @@ func TestGRPCAdminAuditDoesNotLogPayloadsOrUnvalidatedTargets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, output.String(), secret)
 	require.NotContains(t, output.String(), "secret-namespace")
+}
 
-	output.Reset()
-	_, err = GRPCAdminAuditUnaryInterceptor()(ctx,
-		&pb.AdminGetConversationRequest{ConversationId: "not-a-uuid\nforged=line"},
-		&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/GetConversation"},
-		func(context.Context, any) (any, error) { return nil, nil })
-	require.NoError(t, err)
-	require.NotContains(t, output.String(), "forged")
-	require.NotContains(t, output.String(), "conversationID=")
+func TestGRPCAdminAuditLogsStringConversationIDsAndRejectsUnsafeOnes(t *testing.T) {
+	ctx := auditCtx(t, &Identity{UserID: "admin", Roles: map[string]bool{RoleAdmin: true}})
+	info := &grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/GetConversation"}
+	handler := func(context.Context, any) (any, error) { return nil, nil }
+
+	for _, tt := range []struct {
+		name        string
+		id          string
+		wantLogged  string
+		wantMissing []string
+	}{
+		{name: "client-supplied string ID", id: "my-conv-1", wantLogged: "conversationID=my-conv-1"},
+		{name: "unicode and slash", id: "run/branch-café", wantLogged: "conversationID=run/branch-café"},
+		{name: "spaces are quoted so fields cannot be forged", id: "a b=c", wantLogged: `conversationID="a b=c"`},
+		{name: "newline forgery is dropped", id: "x\nforged=line", wantMissing: []string{"forged", "conversationID="}},
+		{name: "overlong ID is dropped", id: strings.Repeat("a", maxAuditResourceIDLength+1), wantMissing: []string{"conversationID="}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			output := captureAuditLog(t)
+			_, err := GRPCAdminAuditUnaryInterceptor()(ctx, &pb.AdminGetConversationRequest{ConversationId: tt.id}, info, handler)
+			require.NoError(t, err)
+			require.Equal(t, 1, bytes.Count(output.Bytes(), []byte("\n")), "exactly one log line")
+			if tt.wantLogged != "" {
+				require.Contains(t, output.String(), tt.wantLogged)
+			}
+			for _, missing := range tt.wantMissing {
+				require.NotContains(t, output.String(), missing)
+			}
+		})
+	}
 }
 
 func TestGRPCAdminAuditSkipsNonInspectionAndSelfAuditedServices(t *testing.T) {

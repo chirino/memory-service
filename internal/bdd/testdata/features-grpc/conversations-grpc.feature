@@ -471,3 +471,24 @@ Feature: Conversations gRPC API
     ListConversations
     status=PermissionDenied
     """
+
+  Scenario: Admin gRPC inspection records a client-supplied non-UUID conversation ID
+    Given set "stringTargetSuffix" to a new UUID
+    When I send gRPC request "ConversationsService/CreateConversation" with body:
+    """
+    id: "audit-target-${stringTargetSuffix}"
+    title: "String ID target"
+    """
+    Then the gRPC response should not have an error
+    Given I am authenticated as admin user "alice"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "audit-target-${stringTargetSuffix}"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    <alice
+    role=admin
+    conversationID=audit-target-${stringTargetSuffix}
+    """

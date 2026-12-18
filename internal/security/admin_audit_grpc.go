@@ -3,9 +3,10 @@ package security
 import (
 	"context"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/log"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -80,13 +81,31 @@ func logGRPCAdminAudit(ctx context.Context, fullMethod string, req any, err erro
 		{"entryID", resources.entryID},
 		{"memoryID", resources.memoryID},
 	} {
-		// Only well-formed IDs are logged; arbitrary caller-supplied text is not.
-		if _, parseErr := uuid.Parse(target.value); parseErr == nil {
+		// Conversation IDs may be client-supplied strings, so UUID format is not required.
+		if isLoggableResourceID(target.value) {
 			args = append(args, target.key, target.value)
 		}
 	}
 	args = append(args, "justification", grpcJustification(req))
 	log.Info("Admin audit", args...)
+}
+
+// maxAuditResourceIDLength bounds the length of a logged target ID.
+const maxAuditResourceIDLength = 128
+
+// isLoggableResourceID reports whether a caller-supplied target ID is safe to write to the log:
+// non-empty, bounded, and free of control characters such as newlines. Values containing spaces
+// or quotes are quoted by the logger, so they cannot forge additional fields or records.
+func isLoggableResourceID(id string) bool {
+	if id == "" || len(id) > maxAuditResourceIDLength || !utf8.ValidString(id) {
+		return false
+	}
+	for _, r := range id {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func grpcJustification(req any) string {
