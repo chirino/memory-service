@@ -8299,6 +8299,7 @@ func (s *AdminMemoryKindServer) requireAdmin(ctx context.Context, operation, jus
 	}
 	log.Info("Admin audit",
 		"caller", id.UserID,
+		"clientID", id.ClientID,
 		"role", security.RoleAdmin,
 		"operation", "grpc "+operation,
 		"requestID", security.RequestIDFromContext(ctx),

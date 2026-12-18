@@ -1,10 +1,14 @@
 package grpc
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/chirino/memory-service/internal/config"
 	"github.com/chirino/memory-service/internal/episodic"
@@ -581,4 +585,33 @@ func TestGRPCNormalizedRangeKindForType(t *testing.T) {
 	// Unknown type returns whatever was passed (preserve caller's setting).
 	existing := registryepisodic.AttributeFilterRangeKind("custom")
 	require.Equal(t, existing, grpcNormalizedRangeKindForType("string", existing))
+}
+
+func TestAdminMemoryKindAuditRecordsClientAndRequestID(t *testing.T) {
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	log.SetReportTimestamp(false)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetReportTimestamp(true)
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Mode = config.ModeTesting
+	cfg.LocalUserID = "alice"
+	cfg.UnixSocketAuth = "local"
+	cfg.AdminUsers = "alice"
+	resolver, err := security.NewTokenResolver(&cfg)
+	require.NoError(t, err)
+	server := &AdminMemoryKindServer{Config: &cfg}
+	interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
+	_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+		return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", "ticket-9")
+	})
+	require.NoError(t, err)
+
+	text := output.String()
+	for _, want := range []string{"Admin audit", "<alice>", "clientID=", "role=admin", "requestID=", "ListMemoryKindVersions", "ticket-9"} {
+		require.Contains(t, text, want)
+	}
 }

@@ -122,6 +122,7 @@ func HandleAdminSSEEvents(c *gin.Context, store registrystore.MemoryStore, episo
 	adminID := security.GetUserID(c)
 	log.Info("Admin audit",
 		"caller", adminID,
+		"clientID", security.GetClientID(c),
 		"action", "event_stream_open",
 		"requestId", security.RequestIDFromGin(c),
 		"justification", justification,
@@ -266,6 +267,7 @@ streamLoop:
 			case <-auditRelog.C:
 				log.Info("Admin audit",
 					"caller", adminID,
+					"clientID", security.GetClientID(c),
 					"action", "event_stream_active",
 					"requestId", security.RequestIDFromGin(c),
 					"justification", justification,
