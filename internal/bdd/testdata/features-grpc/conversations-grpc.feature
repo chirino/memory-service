@@ -492,3 +492,40 @@ Feature: Conversations gRPC API
     role=admin
     conversationID=audit-target-${stringTargetSuffix}
     """
+
+  Scenario: Non-admin cannot inspect entries through the admin gRPC service
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminEntriesService/ListEntries" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "entries"
+    And an admin audit record should contain all of:
+    """
+    <bob
+    role=none
+    AdminEntriesService/ListEntries
+    status=PermissionDenied
+    conversationID=${conversationId}
+    """
+
+  Scenario: Non-admin cannot inspect memories through the admin gRPC service
+    Given I am authenticated as user "bob"
+    When I send gRPC request "AdminMemoriesService/ListMemories" with body:
+    """
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    When I send gRPC request "AdminMemoriesService/GetMemory" with body:
+    """
+    id: "0123456789abcdef"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And an admin audit record should contain all of:
+    """
+    <bob
+    role=none
+    AdminMemoriesService/GetMemory
+    status=PermissionDenied
+    """

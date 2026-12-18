@@ -163,3 +163,58 @@ func TestGRPCAdminAuditCoversAllInspectionMethods(t *testing.T) {
 		require.True(t, isAuditedAdminGRPCMethod(method), method)
 	}
 }
+
+func TestGRPCAdminAuditRecordsEntryAndMemoryTargets(t *testing.T) {
+	entryID := uuid.New()
+	memoryID := uuid.New()
+	tests := []struct {
+		name   string
+		method string
+		req    any
+		want   string
+		absent []string
+	}{
+		{
+			name:   "GetEntry logs entryID",
+			method: "/memory.v1.AdminEntriesService/GetEntry",
+			req:    &pb.AdminGetEntryRequest{EntryId: entryID[:]},
+			want:   "entryID=" + entryID.String(),
+			absent: []string{"memoryID=", "conversationID="},
+		},
+		{
+			name:   "GetMemory logs memoryID",
+			method: "/memory.v1.AdminMemoriesService/GetMemory",
+			req:    &pb.AdminGetMemoryRequest{Id: memoryID[:]},
+			want:   "memoryID=" + memoryID.String(),
+			absent: []string{"entryID=", "conversationID="},
+		},
+		{
+			name:   "DeleteMemory logs memoryID",
+			method: "/memory.v1.AdminMemoriesService/DeleteMemory",
+			req:    &pb.AdminDeleteMemoryRequest{Id: memoryID[:]},
+			want:   "memoryID=" + memoryID.String(),
+		},
+		{
+			// Namespace/key addressed RPCs have no record ID; the key and value must not be logged.
+			name:   "UpdateMemory has no ID target and does not log the key",
+			method: "/memory.v1.AdminMemoriesService/UpdateMemory",
+			req:    &pb.AdminUpdateMemoryRequest{Namespace: []string{"ns-secret"}, Key: "key-secret"},
+			absent: []string{"memoryID=", "ns-secret", "key-secret"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := captureAuditLog(t)
+			ctx := auditCtx(t, &Identity{UserID: "admin", Roles: map[string]bool{RoleAdmin: true}})
+			_, err := GRPCAdminAuditUnaryInterceptor()(ctx, tt.req, &grpc.UnaryServerInfo{FullMethod: tt.method},
+				func(context.Context, any) (any, error) { return nil, nil })
+			require.NoError(t, err)
+			if tt.want != "" {
+				require.Contains(t, output.String(), tt.want)
+			}
+			for _, absent := range tt.absent {
+				require.NotContains(t, output.String(), absent)
+			}
+		})
+	}
+}
