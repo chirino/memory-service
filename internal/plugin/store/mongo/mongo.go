@@ -922,6 +922,23 @@ func (s *MongoStore) visibleAncestryDepthForEntry(ctx context.Context, target co
 
 // --- Access control ---
 
+// groupOwnerUserID returns the owner of the conversation's fork tree. It reads
+// the membership because older forks store their creator as owner_user_id.
+func (s *MongoStore) groupOwnerUserID(ctx context.Context, conv convDoc) (string, error) {
+	var owner memberDoc
+	err := s.memberships().FindOne(ctx, bson.M{
+		"conversation_group_id": conv.ConversationGroupID,
+		"access_level":          model.AccessLevelOwner,
+	}).Decode(&owner)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return conv.OwnerUserID, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to load conversation group owner: %w", err)
+	}
+	return owner.UserID, nil
+}
+
 func (s *MongoStore) requireAccess(ctx context.Context, userID string, groupID string, minLevel model.AccessLevel) (model.AccessLevel, error) {
 	var doc memberDoc
 	err := s.memberships().FindOne(ctx, bson.M{
@@ -1016,6 +1033,11 @@ func (s *MongoStore) createConversation(ctx context.Context, userID string, clie
 			return nil, accessErr
 		}
 		callerAccessLevel = accessLevel
+		groupOwner, ownerErr := s.groupOwnerUserID(ctx, parent)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		ownerUserID = groupOwner
 		if forkedAtEntryID != nil {
 			var entry entryDoc
 			err := s.entries().FindOne(ctx, bson.M{
@@ -1090,7 +1112,9 @@ func (s *MongoStore) createConversation(ctx context.Context, userID string, clie
 		if existing.ArchivedAt != nil {
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: convID}
 		}
-		if startedByConversationID == nil && existing.OwnerUserID != userID {
+		// A fork's owner is its tree's owner, so writers retry by tree, not by owner.
+		sameForkTree := forkedAtConversationID != nil && existing.ConversationGroupID == actualGroupID
+		if startedByConversationID == nil && !sameForkTree && existing.OwnerUserID != userID {
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: convID}
 		}
 
@@ -1107,6 +1131,11 @@ func (s *MongoStore) createConversation(ctx context.Context, userID string, clie
 		existingModel := existing.toModel()
 		existingModel.StartedByConversationID = ptrStrToConversationID(persistedStartedByConversationID)
 		existingModel.StartedByEntryID = ptrStrToUUID(persistedStartedByEntryID)
+		if sameForkTree {
+			// BACKWARD COMPATIBILITY: remove in a future breaking release.
+			// Older forks store their creator as the owner; the tree already matches.
+			existingModel.OwnerUserID = ownerUserID
+		}
 		if !registrystore.ConversationsMatch(&existingModel, ownerUserID, clientID, title, decryptedTitle, metadata, agentID,
 			forkedAtConversationID, forkedAtEntryID, startedByConversationID, startedByEntryID) {
 			return nil, registrystore.NewConversationIDConflictError(convID)

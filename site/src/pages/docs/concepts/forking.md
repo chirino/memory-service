@@ -64,7 +64,7 @@ When you fork a conversation, the new conversation has:
 | ------------------------ | ---------------------------------------------- |
 | `forkedAtConversationId` | ID of the conversation where the fork occurred |
 | `forkedAtEntryId`        | Entry ID at which the fork diverged            |
-| `ownerUserId`            | Same owner as the original conversation        |
+| `ownerUserId`            | Owner of the fork tree, not the fork's creator |
 
 ## Fork Trees
 

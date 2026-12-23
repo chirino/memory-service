@@ -128,6 +128,9 @@ export type ConversationSummary = ConversationInput & {
    * Unique identifier for the conversation.
    */
   readonly id?: string;
+  /**
+   * User who owns the conversation. A new fork gets the owner of its fork tree, not the user who created the fork.
+   */
   readonly ownerUserId?: string;
   readonly createdAt?: string;
   readonly updatedAt?: string;

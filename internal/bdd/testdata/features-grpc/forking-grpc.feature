@@ -141,12 +141,14 @@ Feature: Conversation Forking gRPC API
     """
     Then the gRPC response should not have an error
     And the gRPC response field "accessLevel" should be "WRITER"
+    And the gRPC response field "ownerUserId" should be "alice"
     When I send gRPC request "ConversationsService/GetConversation" with body:
     """
     conversation_id: "grpc-writer-fork-by-create"
     """
     Then the gRPC response should not have an error
     And the gRPC response field "accessLevel" should be "WRITER"
+    And the gRPC response field "ownerUserId" should be "alice"
 
   Scenario: Same client can fork at a journal entry via gRPC
     Given I am authenticated as agent with API key "test-agent-key"

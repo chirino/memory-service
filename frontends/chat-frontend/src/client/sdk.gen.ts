@@ -201,7 +201,8 @@ export class ConversationsService {
   /**
    * Create a conversation
    *
-   * Creates a new conversation owned by the current user.
+   * Creates a new conversation owned by the current user. A fork is owned by
+   * the owner of the fork tree it joins.
    *
    * **Idempotency**: When a conversation ID is provided in the request, this
    * operation is idempotent. If the exact same conversation already exists,
@@ -213,7 +214,8 @@ export class ConversationsService {
    * The complete equivalence rule: all of `title`, `metadata`, `agentId`,
    * `forkedAtConversationId`, `forkedAtEntryId` must match, and the
    * authenticated user identity and client identity (derived from the
-   * authentication token) must also match.
+   * authentication token) must also match. A fork belongs to the owner of its
+   * fork tree, so for forks any user with writer access to the tree matches.
    */
   public static createConversation<ThrowOnError extends boolean = true>(
     parameters: {
