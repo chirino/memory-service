@@ -189,6 +189,103 @@ Feature: Conversation Sharing REST API
     Then the response status should be 403
     And the response should contain error code "forbidden"
 
+  Scenario Outline: Reject unauthorized membership updates by <caller> for <target>
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "dave" with access level "reader"
+    And the response status should be 201
+    And I am authenticated as user "<caller>"
+    When I call PATCH "/v1/conversations/${conversationId}/memberships/<target>" with body:
+    """
+    {"accessLevel": "<level>"}
+    """
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    When I list memberships for the conversation
+    Then the response should contain a membership for user "alice" with access level "owner"
+    And the response should contain a membership for user "bob" with access level "manager"
+    And the response should contain a membership for user "erin" with access level "manager"
+    And the response should contain a membership for user "dave" with access level "reader"
+
+    Examples:
+      | caller | target | level   |
+      | bob    | alice  | reader  |
+      | bob    | erin   | writer  |
+      | bob    | bob    | reader  |
+      | alice  | alice  | writer  |
+      | bob    | dave   | manager |
+
+  Scenario Outline: Reject unauthorized membership removal by <caller> for <target>
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    And I am authenticated as user "<caller>"
+    When I call DELETE "/v1/conversations/${conversationId}/memberships/<target>"
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    When I list memberships for the conversation
+    Then the response should contain a membership for user "alice" with access level "owner"
+    And the response should contain a membership for user "bob" with access level "manager"
+    And the response should contain a membership for user "erin" with access level "manager"
+
+    Examples:
+      | caller | target |
+      | bob    | alice  |
+      | bob    | erin   |
+      | bob    | bob    |
+      | alice  | alice  |
+
+  Scenario: Managers cannot share a conversation with a new manager
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And I am authenticated as user "bob"
+    When I call POST "/v1/conversations/${conversationId}/memberships" with body:
+    """
+    {"userId": "erin", "accessLevel": "manager"}
+    """
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    When I list memberships for the conversation
+    Then the response should not contain a membership for user "erin"
+
+  Scenario: Managers can add, update and remove readers and writers
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And I am authenticated as user "bob"
+    When I call POST "/v1/conversations/${conversationId}/memberships" with body:
+    """
+    {"userId": "erin", "accessLevel": "reader"}
+    """
+    Then the response status should be 201
+    When I call PATCH "/v1/conversations/${conversationId}/memberships/erin" with body:
+    """
+    {"accessLevel": "writer"}
+    """
+    Then the response status should be 200
+    When I call DELETE "/v1/conversations/${conversationId}/memberships/erin"
+    Then the response status should be 204
+
+  Scenario: Owners can promote, demote and remove managers
+    Given the conversation is shared with user "bob" with access level "writer"
+    And the response status should be 201
+    When I call PATCH "/v1/conversations/${conversationId}/memberships/bob" with body:
+    """
+    {"accessLevel": "manager"}
+    """
+    Then the response status should be 200
+    When I call PATCH "/v1/conversations/${conversationId}/memberships/bob" with body:
+    """
+    {"accessLevel": "reader"}
+    """
+    Then the response status should be 200
+    Given the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    When I call DELETE "/v1/conversations/${conversationId}/memberships/erin"
+    Then the response status should be 204
+
   Scenario: Membership response contains conversationId instead of conversationGroupId
     When I share the conversation with user "bob" with request:
     """

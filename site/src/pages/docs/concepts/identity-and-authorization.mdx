@@ -197,10 +197,10 @@ Conversation membership applies to the entire fork tree, not just one branch. A 
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `reader`     | Read conversation metadata, visible entries, fork navigation, linked attachments, and response results; create a non-destructive fork from readable history |
 | `writer`     | All reader capabilities; append and synchronize entries, update conversation metadata, record or cancel responses, and create child-agent conversations     |
-| `manager`    | All writer capabilities; add, update, and remove memberships; membership APIs cannot assign `owner`                                                         |
-| `owner`      | All manager capabilities; grant manager access, archive or unarchive the fork tree, and initiate ownership transfer                                         |
+| `manager`    | All writer capabilities. Managers can add, update, and remove readers and writers and can grant only those two levels.                                      |
+| `owner`      | All manager capabilities. Owners can also add, update, and remove managers, archive or unarchive the fork tree, and initiate ownership transfer.            |
 
-There is exactly one owner. Ownership cannot be assigned through an ordinary membership update. The current owner initiates a transfer to an existing member, the recipient accepts it, and the previous owner becomes a manager. Either party can cancel the pending transfer.
+No one can change or remove their own membership. Each fork tree has exactly one owner. Only an ownership transfer can change the owner. The current owner initiates a transfer to an existing member, the recipient accepts it, and the previous owner becomes a manager. Either party can cancel the pending transfer.
 
 Archived conversations remain readable to authorized callers until an administrator evicts them, although normal list operations exclude archived conversations by default.
 
