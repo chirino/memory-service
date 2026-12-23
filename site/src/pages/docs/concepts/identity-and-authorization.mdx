@@ -193,12 +193,12 @@ A normal user can see conversations they own **or that have been explicitly shar
 
 Conversation membership applies to the entire fork tree, not just one branch. A fork shares its conversation-group membership with its ancestors and sibling forks.
 
-| Access level | Capabilities                                                                                                                                                |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reader`     | Read conversation metadata, visible entries, fork navigation, linked attachments, and response results; create a non-destructive fork from readable history |
-| `writer`     | All reader capabilities; append and synchronize entries, update conversation metadata, record or cancel responses, and create child-agent conversations     |
-| `manager`    | All writer capabilities; add, update, and remove memberships; membership APIs cannot assign `owner`                                                         |
-| `owner`      | All manager capabilities; grant manager access, archive or unarchive the fork tree, and initiate ownership transfer                                         |
+| Access level | Capabilities                                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reader`     | Read conversation metadata, visible entries, fork navigation, linked attachments, and response results                                                                         |
+| `writer`     | All reader capabilities; fork the conversation, append and synchronize entries, update conversation metadata, record or cancel responses, and create child-agent conversations |
+| `manager`    | All writer capabilities; add, update, and remove memberships; membership APIs cannot assign `owner`                                                                            |
+| `owner`      | All manager capabilities; grant manager access, archive or unarchive the fork tree, and initiate ownership transfer                                                            |
 
 There is exactly one owner. Ownership cannot be assigned through an ordinary membership update. The current owner initiates a transfer to an existing member, the recipient accepts it, and the previous owner becomes a manager. Either party can cancel the pending transfer.
 

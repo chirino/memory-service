@@ -1010,9 +1010,12 @@ func (s *MongoStore) createConversation(ctx context.Context, userID string, clie
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: string(*forkedAtConversationID)}
 		}
 		sourceConv = &parent
-		if _, err := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelReader); err != nil {
-			return nil, err
+		// A fork adds a conversation to the shared fork tree, so it needs writer access.
+		accessLevel, accessErr := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelWriter)
+		if accessErr != nil {
+			return nil, accessErr
 		}
+		callerAccessLevel = accessLevel
 		if forkedAtEntryID != nil {
 			var entry entryDoc
 			err := s.entries().FindOne(ctx, bson.M{

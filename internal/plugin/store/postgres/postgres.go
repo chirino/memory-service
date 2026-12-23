@@ -348,10 +348,12 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: string(*forkedAtConversationID)}
 		}
 		sourceConv = &parent
-		// Verify user has access
-		if _, err := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelReader); err != nil {
-			return nil, err
+		// A fork adds a conversation to the shared fork tree, so it needs writer access.
+		accessLevel, accessErr := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelWriter)
+		if accessErr != nil {
+			return nil, accessErr
 		}
+		callerAccessLevel = accessLevel
 		// Validate fork point entry exists
 		if forkedAtEntryID != nil {
 			var entry model.Entry

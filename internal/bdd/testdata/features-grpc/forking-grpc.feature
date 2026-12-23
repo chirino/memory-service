@@ -81,6 +81,73 @@ Feature: Conversation Forking gRPC API
     And the gRPC response field "forkedAtEntryId" should be "${secondEntryId}"
     And the gRPC response field "forkedAtConversationId" should be "${parentConversationId}"
 
+  Scenario: Reader cannot fork via gRPC CreateConversation
+    Given I share the conversation with user "bob" and access level "reader"
+    And I am authenticated as user "bob"
+    When I send gRPC request "ConversationsService/CreateConversation" with body:
+    """
+    id: "grpc-reader-fork-by-create"
+    title: "Reader fork"
+    forked_at_conversation_id: "${parentConversationId}"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    Given I am authenticated as user "alice"
+    When I send gRPC request "ConversationsService/GetConversation" with body:
+    """
+    conversation_id: "grpc-reader-fork-by-create"
+    """
+    Then the gRPC response should have status "NOT_FOUND"
+
+  Scenario: Reader cannot fork via gRPC AppendEntry
+    Given I share the conversation with user "bob" and access level "reader"
+    And I am authenticated as user "bob"
+    When I send gRPC request "EntriesService/AppendEntry" with body:
+    """
+    conversation_id: "grpc-reader-fork-by-append"
+    entry {
+      channel: HISTORY
+      content_type: "history"
+      content {
+        struct_value {
+          fields {
+            key: "role"
+            value { string_value: "USER" }
+          }
+          fields {
+            key: "text"
+            value { string_value: "Reader fork" }
+          }
+        }
+      }
+      forked_at_conversation_id: "${parentConversationId}"
+    }
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    Given I am authenticated as user "alice"
+    When I send gRPC request "ConversationsService/GetConversation" with body:
+    """
+    conversation_id: "grpc-reader-fork-by-append"
+    """
+    Then the gRPC response should have status "NOT_FOUND"
+
+  Scenario: Writer can fork via gRPC and sees their own access level
+    Given I share the conversation with user "bob" and access level "writer"
+    And I am authenticated as user "bob"
+    When I send gRPC request "ConversationsService/CreateConversation" with body:
+    """
+    id: "grpc-writer-fork-by-create"
+    title: "Writer fork"
+    forked_at_conversation_id: "${parentConversationId}"
+    """
+    Then the gRPC response should not have an error
+    And the gRPC response field "accessLevel" should be "WRITER"
+    When I send gRPC request "ConversationsService/GetConversation" with body:
+    """
+    conversation_id: "grpc-writer-fork-by-create"
+    """
+    Then the gRPC response should not have an error
+    And the gRPC response field "accessLevel" should be "WRITER"
+
   Scenario: Same client can fork at a journal entry via gRPC
     Given I am authenticated as agent with API key "test-agent-key"
     When I send gRPC request "EntriesService/AppendEntry" with body:

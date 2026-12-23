@@ -131,6 +131,75 @@ Feature: Conversation Forking REST API
     When I get conversation "${forkedConversationId}"
     Then the response status should be 200
 
+  Scenario: Reader cannot fork by creating a conversation
+    Given I share the conversation with user "bob" and access level "reader"
+    And I am authenticated as user "bob"
+    When I create a conversation with request:
+    """
+    {
+      "id": "reader-fork-by-create",
+      "title": "Reader fork",
+      "forkedAtConversationId": "${conversationId}"
+    }
+    """
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    Given I am authenticated as user "alice"
+    When I get conversation "reader-fork-by-create"
+    Then the response status should be 404
+
+  Scenario: Reader cannot fork by appending an entry
+    Given I share the conversation with user "bob" and access level "reader"
+    And I am authenticated as user "bob"
+    When I call POST "/v1/conversations/reader-fork-by-append/entries" with body:
+    """
+    {
+      "channel": "HISTORY",
+      "contentType": "history",
+      "content": [{"role": "USER", "text": "Reader fork"}],
+      "forkedAtConversationId": "${conversationId}"
+    }
+    """
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    Given I am authenticated as user "alice"
+    When I get conversation "reader-fork-by-append"
+    Then the response status should be 404
+
+  Scenario Outline: Fork create response reports the caller's access level for a <level>
+    Given I share the conversation with user "bob" and access level "<level>"
+    And set "parentConversationId" to "${conversationId}"
+    And I am authenticated as user "bob"
+    When I create a conversation with request:
+    """
+    {
+      "id": "<level>-fork-by-create",
+      "title": "Member fork",
+      "forkedAtConversationId": "${parentConversationId}"
+    }
+    """
+    Then the response status should be 201
+    And the response body "accessLevel" should be "<level>"
+    # An exact retry takes a different path and must report the same level.
+    When I create a conversation with request:
+    """
+    {
+      "id": "<level>-fork-by-create",
+      "title": "Member fork",
+      "forkedAtConversationId": "${parentConversationId}"
+    }
+    """
+    Then the response status should be 200
+    And the response body "accessLevel" should be "<level>"
+    When I get conversation "<level>-fork-by-create"
+    Then the response status should be 200
+    And the response body "accessLevel" should be "<level>"
+
+    Examples:
+      | level   |
+      | writer  |
+      | manager |
+
   # Regression test: Root conversation continues after fork - querying root returns only root entries
   # This tests that fork-aware entry retrieval correctly handles the case where the root
   # conversation has entries AFTER a fork was created (the fork point should not limit root entries)
