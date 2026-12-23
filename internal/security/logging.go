@@ -183,12 +183,24 @@ func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 			// The request is rejected before authentication runs, so no principal is known yet.
 			// Still record the attempt (path, request ID, source IP, status) so it is traceable.
 			c.AbortWithStatusJSON(400, gin.H{"error": "justification is required"})
-			logRESTAdminAudit(c, justification)
+			logRESTAdminAudit(c, justification, c.Writer.Status())
 			return
 		}
 
+		// OperationRecoveryMiddleware runs before this middleware, so a handler panic would skip
+		// the record below. Record the attempt before re-panicking so recovery still handles it.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				code := http.StatusInternalServerError
+				if operationevent.IsConnectionAbortPanic(recovered) {
+					code = c.Writer.Status() // recovery treats this as a client disconnect, not a failure
+				}
+				logRESTAdminAudit(c, justification, code)
+				panic(recovered)
+			}
+		}()
 		c.Next()
-		logRESTAdminAudit(c, justification)
+		logRESTAdminAudit(c, justification, c.Writer.Status())
 	}
 }
 
@@ -202,7 +214,7 @@ func BoundAuditJustification(justification string) string {
 	return sanitizeAuditText(strings.TrimSpace(justification), maxAuditJustificationRunes)
 }
 
-func logRESTAdminAudit(c *gin.Context, justification string) {
+func logRESTAdminAudit(c *gin.Context, justification string, statusCode int) {
 	role := EffectiveAdminRole(c)
 	if role == "" {
 		role = "none"
@@ -212,7 +224,7 @@ func logRESTAdminAudit(c *gin.Context, justification string) {
 		"role", role,
 		"method", c.Request.Method,
 		"path", SanitizeAuditValue(c.Request.URL.Path),
-		"status", c.Writer.Status(),
+		"status", statusCode,
 		"requestId", RequestIDFromGin(c),
 		"clientIP", c.ClientIP(),
 		"justification", BoundAuditJustification(justification),

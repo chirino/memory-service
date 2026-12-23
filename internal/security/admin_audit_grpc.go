@@ -7,7 +7,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/log"
+	"github.com/chirino/memory-service/internal/operationevent"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -38,8 +40,8 @@ func isAuditedAdminGRPCMethod(fullMethod string) bool {
 
 // GRPCAdminAuditUnaryInterceptor writes one metadata-only "Admin audit" record for
 // each admin inspection RPC, after the handler returns, so denied attempts are
-// recorded too (role "none"). It must run after authentication so the identity is
-// available. It never reads request or response payloads beyond resource IDs and
+// recorded too (role "none"), as are handler panics (status Internal). It must run after
+// authentication so the identity is available. It never reads request or response payloads beyond resource IDs and
 // the optional justification.
 //
 // This is an operational log, not an immutable or tamper-evident audit trail.
@@ -48,6 +50,19 @@ func GRPCAdminAuditUnaryInterceptor() grpc.UnaryServerInterceptor {
 		if !isAuditedAdminGRPCMethod(info.FullMethod) {
 			return handler(ctx, req)
 		}
+		// The outer operation interceptor recovers handler panics, so this interceptor never sees
+		// them as a returned error. Record the attempt before re-panicking so the outer recovery
+		// still produces the operation event and the Internal response.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				code := codes.Internal
+				if operationevent.IsConnectionAbortPanic(recovered) {
+					code = codes.Canceled // same mapping as GRPCOperationUnaryInterceptor
+				}
+				logGRPCAdminAudit(ctx, info.FullMethod, req, status.Error(code, "panic"))
+				panic(recovered)
+			}
+		}()
 		resp, err := handler(ctx, req)
 		logGRPCAdminAudit(ctx, info.FullMethod, req, err)
 		return resp, err
