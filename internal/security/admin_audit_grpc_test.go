@@ -51,7 +51,7 @@ func TestGRPCAdminAuditRecordsPrincipalClientTargetAndJustification(t *testing.T
 
 	text := output.String()
 	for _, want := range []string{
-		"Admin audit", "<auditor-user>", "clientID=ops-client", "role=auditor",
+		"Admin audit", "userID=auditor-user", "clientID=ops-client", "role=auditor",
 		"operation=\"grpc /memory.v1.AdminConversationsService/GetConversation\"",
 		"status=OK", "requestID=grpc-audit-request", "conversationID=" + conversationID, "justification=ticket-77",
 	} {
@@ -75,7 +75,7 @@ func TestGRPCAdminAuditRecordsDeniedAttemptAsRoleNone(t *testing.T) {
 	text := output.String()
 	require.Contains(t, text, "role=none")
 	require.Contains(t, text, "status=PermissionDenied")
-	require.Contains(t, text, "<customer>")
+	require.Contains(t, text, "userID=customer")
 }
 
 func TestGRPCAdminAuditRecordsAdminRoleWhenBothRolesResolved(t *testing.T) {

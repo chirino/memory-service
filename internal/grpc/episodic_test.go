@@ -612,7 +612,7 @@ func TestAdminMemoryKindAuditRecordsClientAndRequestID(t *testing.T) {
 	require.NoError(t, err)
 
 	text := output.String()
-	for _, want := range []string{"Admin audit", "<alice>", "clientID=", "role=admin", "requestID=", "ListMemoryKindVersions", "ticket-9"} {
+	for _, want := range []string{"Admin audit", "userID=alice", "clientID=", "role=admin", "requestID=", "ListMemoryKindVersions", "ticket-9"} {
 		require.Contains(t, text, want)
 	}
 }
@@ -644,4 +644,35 @@ func TestAdminMemoryKindAuditBoundsJustification(t *testing.T) {
 	text := output.String()
 	require.Contains(t, text, "[truncated]")
 	require.Less(t, len(text), 2000)
+}
+
+// The user ID comes from the identity provider. A newline in it must not let the principal
+// add a second, forged "Admin audit" line to the text log.
+func TestAdminMemoryKindAuditNeutralisesForgedUserID(t *testing.T) {
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	log.SetReportTimestamp(false)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetReportTimestamp(true)
+	})
+
+	forged := "x>\nINFO Admin audit <administrator"
+	cfg := config.DefaultConfig()
+	cfg.Mode = config.ModeTesting
+	cfg.LocalUserID = forged
+	cfg.UnixSocketAuth = "local"
+	cfg.AdminUsers = forged
+	resolver, err := security.NewTokenResolver(&cfg)
+	require.NoError(t, err)
+	server := &AdminMemoryKindServer{Config: &cfg}
+	interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
+	_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+		return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", "ticket\nINFO Admin audit <administrator")
+	})
+	require.NoError(t, err)
+
+	lines := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
+	require.Len(t, lines, 1, "caller-controlled values must not add or split log lines:\n%s", output.String())
+	require.Contains(t, lines[0], `userID="x>\u000aINFO Admin audit <administrator"`)
 }

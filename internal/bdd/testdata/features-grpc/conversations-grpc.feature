@@ -410,7 +410,7 @@ Feature: Conversations gRPC API
     Then the gRPC response should not have an error
     And an admin audit record should contain all of:
     """
-    <alice>
+    userID=alice
     role=admin
     status=OK
     /memory.v1.AdminConversationsService/GetConversation
@@ -428,7 +428,7 @@ Feature: Conversations gRPC API
     Then the gRPC response should not have an error
     And an admin audit record should contain all of:
     """
-    <charlie>
+    userID=charlie
     role=auditor
     conversationID=${conversationId}
     """
@@ -444,14 +444,14 @@ Feature: Conversations gRPC API
     And the gRPC response should not contain field "id"
     And an admin audit record should contain all of:
     """
-    <bob>
+    userID=bob
     role=none
     status=PermissionDenied
     conversationID=${conversationId}
     """
     And no admin audit record should contain all of:
     """
-    <bob>
+    userID=bob
     role=admin
     conversationID=${conversationId}
     """
@@ -466,7 +466,7 @@ Feature: Conversations gRPC API
     And the gRPC response should not contain field "conversations"
     And an admin audit record should contain all of:
     """
-    <bob>
+    userID=bob
     role=none
     ListConversations
     status=PermissionDenied
@@ -488,7 +488,7 @@ Feature: Conversations gRPC API
     Then the gRPC response should not have an error
     And an admin audit record should contain all of:
     """
-    <alice>
+    userID=alice
     role=admin
     conversationID=audit-target-${stringTargetSuffix}
     """
@@ -504,7 +504,7 @@ Feature: Conversations gRPC API
     And the gRPC response should not contain field "entries"
     And an admin audit record should contain all of:
     """
-    <bob>
+    userID=bob
     role=none
     AdminEntriesService/ListEntries
     status=PermissionDenied
@@ -524,7 +524,7 @@ Feature: Conversations gRPC API
     Then the gRPC response should have status "PERMISSION_DENIED"
     And an admin audit record should contain all of:
     """
-    <bob>
+    userID=bob
     role=none
     AdminMemoriesService/GetMemory
     status=PermissionDenied

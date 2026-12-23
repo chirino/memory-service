@@ -130,8 +130,10 @@ func (a *adminAuditSteps) shouldNotContain(unexpected string) error {
 	return nil
 }
 
-// shouldRecordCaller asserts the audit record names the scenario-isolated user.
-// The text log handler renders the "caller" key as "<value>"; logfmt renders caller=value.
+// shouldRecordCaller asserts the audit record names the scenario-isolated user. The principal is
+// logged as an ordinary userID field (not the reserved "caller" key, which the text handler
+// writes unescaped as "<value>"). The match is delimited by the following space so "bob" cannot
+// match a longer user ID.
 func (a *adminAuditSteps) shouldRecordCaller(user string) error {
 	isolated := a.s.IsolatedUser(user)
 	requestID, lines, err := a.auditLinesForLastResponse()
@@ -139,19 +141,20 @@ func (a *adminAuditSteps) shouldRecordCaller(user string) error {
 		return err
 	}
 	for _, line := range lines {
-		if strings.Contains(line, "<"+isolated+">") || strings.Contains(line, "caller="+isolated) {
+		if strings.Contains(line, "userID="+isolated+" ") {
 			return nil
 		}
 	}
-	return fmt.Errorf("admin audit record for request %q does not record caller %q; records: %v", requestID, isolated, lines)
+	return fmt.Errorf("admin audit record for request %q does not record user %q; records: %v", requestID, isolated, lines)
 }
 
-// anchorIsolatedCaller turns a "<user>" fragment into the scenario-isolated, fully delimited
-// caller token ("<user-<scenarioUID>>"), so "<bob>" cannot match another scenario's "<bob-...>"
-// or a different user such as "<bobby-...>". Text log output renders the caller key as "<value>".
+// anchorIsolatedCaller turns a "userID=<user>" fragment into the scenario-isolated, fully
+// delimited token ("userID=<user>-<scenarioUID> "), so "userID=bob" cannot match another
+// scenario's "bob-..." or a different user such as "bobby-...".
 func (a *adminAuditSteps) anchorIsolatedCaller(fragment string) string {
-	if len(fragment) > 2 && strings.HasPrefix(fragment, "<") && strings.HasSuffix(fragment, ">") {
-		return "<" + a.s.IsolatedUser(fragment[1:len(fragment)-1]) + ">"
+	const prefix = "userID="
+	if user := strings.TrimPrefix(fragment, prefix); user != fragment && user != "" && !strings.ContainsAny(user, " \t\"=") {
+		return prefix + a.s.IsolatedUser(user) + " "
 	}
 	return fragment
 }

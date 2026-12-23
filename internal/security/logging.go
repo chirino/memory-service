@@ -196,13 +196,10 @@ func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 // caller-supplied value cannot inflate log volume. Only the logged copy is truncated.
 const maxAuditJustificationRunes = 1024
 
-// BoundAuditJustification trims and truncates a caller-supplied justification for logging.
+// BoundAuditJustification trims, truncates, and escapes a caller-supplied justification for
+// logging, so it cannot inflate log volume or end the record and start another one.
 func BoundAuditJustification(justification string) string {
-	justification = strings.TrimSpace(justification)
-	if runes := []rune(justification); len(runes) > maxAuditJustificationRunes {
-		return string(runes[:maxAuditJustificationRunes]) + "…[truncated]"
-	}
-	return justification
+	return sanitizeAuditText(strings.TrimSpace(justification), maxAuditJustificationRunes)
 }
 
 func logRESTAdminAudit(c *gin.Context, justification string) {
@@ -210,15 +207,15 @@ func logRESTAdminAudit(c *gin.Context, justification string) {
 	if role == "" {
 		role = "none"
 	}
-	log.Info("Admin audit",
-		"caller", c.GetString(ContextKeyUserID),
-		"clientID", c.GetString(ContextKeyClientID),
+	args := AuditPrincipalFields(c.GetString(ContextKeyUserID), c.GetString(ContextKeyClientID))
+	args = append(args,
 		"role", role,
 		"method", c.Request.Method,
-		"path", c.Request.URL.Path,
+		"path", SanitizeAuditValue(c.Request.URL.Path),
 		"status", c.Writer.Status(),
 		"requestId", RequestIDFromGin(c),
 		"clientIP", c.ClientIP(),
 		"justification", BoundAuditJustification(justification),
 	)
+	log.Info("Admin audit", args...)
 }

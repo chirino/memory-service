@@ -120,13 +120,11 @@ func HandleAdminSSEEvents(c *gin.Context, store registrystore.MemoryStore, episo
 	}
 
 	adminID := security.GetUserID(c)
-	log.Info("Admin audit",
-		"caller", adminID,
-		"clientID", security.GetClientID(c),
+	log.Info("Admin audit", append(security.AuditPrincipalFields(adminID, security.GetClientID(c)),
 		"action", "event_stream_open",
 		"requestId", security.RequestIDFromGin(c),
 		"justification", security.BoundAuditJustification(justification),
-	)
+	)...)
 	operation := security.OperationEventFromGin(c)
 	if operation != nil {
 		operation.SetConnectionID(uuid.NewString())
@@ -265,13 +263,11 @@ streamLoop:
 				c.Writer.Flush()
 
 			case <-auditRelog.C:
-				log.Info("Admin audit",
-					"caller", adminID,
-					"clientID", security.GetClientID(c),
+				log.Info("Admin audit", append(security.AuditPrincipalFields(adminID, security.GetClientID(c)),
 					"action", "event_stream_active",
 					"requestId", security.RequestIDFromGin(c),
 					"justification", security.BoundAuditJustification(justification),
-				)
+				)...)
 
 			case event, ok := <-sub:
 				if !ok {

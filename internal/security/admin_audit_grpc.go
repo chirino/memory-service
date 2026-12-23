@@ -67,14 +67,13 @@ func logGRPCAdminAudit(ctx context.Context, fullMethod string, req any, err erro
 		}
 	}
 
-	args := []any{
-		"caller", userID,
-		"clientID", clientID,
+	args := AuditPrincipalFields(userID, clientID)
+	args = append(args,
 		"role", role,
-		"operation", "grpc " + fullMethod,
+		"operation", "grpc "+fullMethod,
 		"status", status.Code(err).String(),
 		"requestID", RequestIDFromContext(ctx),
-	}
+	)
 	resources := operationResourcesFromMessage(fullMethod, req)
 	for _, target := range []struct{ key, value string }{
 		{"conversationID", resources.conversationID},

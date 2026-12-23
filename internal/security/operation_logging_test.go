@@ -740,9 +740,9 @@ func TestAdminAuditRecordsAuthenticatedClientAndUser(t *testing.T) {
 		wantCaller   string
 		wantClientID string
 	}{
-		{name: "user and client", userID: "admin-user", clientID: "agent-client", wantCaller: `<admin-user>`, wantClientID: `clientID=agent-client`},
-		{name: "api-key-only service principal", userID: "", clientID: "ops-client", wantCaller: `Admin audit <>`, wantClientID: `clientID=ops-client`},
-		{name: "user without client", userID: "admin-user", clientID: "", wantCaller: `<admin-user>`, wantClientID: `clientID=""`},
+		{name: "user and client", userID: "admin-user", clientID: "agent-client", wantCaller: `userID=admin-user`, wantClientID: `clientID=agent-client`},
+		{name: "api-key-only service principal", userID: "", clientID: "ops-client", wantCaller: `userID=""`, wantClientID: `clientID=ops-client`},
+		{name: "user without client", userID: "admin-user", clientID: "", wantCaller: `userID=admin-user`, wantClientID: `clientID=""`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -7300,13 +7300,11 @@ func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stre
 			return status.Error(codes.InvalidArgument, "admin justification required")
 		}
 		if justification != "" {
-			log.Info("Admin audit",
-				"caller", getUserID(stream.Context()),
-				"clientID", getClientID(stream.Context()),
+			log.Info("Admin audit", append(security.AuditPrincipalFields(getUserID(stream.Context()), getClientID(stream.Context())),
 				"operation", "grpc /memory.v1.EventStreamService/SubscribeEvents",
 				"requestID", security.RequestIDFromContext(stream.Context()),
 				"justification", security.BoundAuditJustification(justification),
-			)
+			)...)
 		}
 	}
 	if initialState == "current" {
@@ -8297,14 +8295,12 @@ func (s *AdminMemoryKindServer) requireAdmin(ctx context.Context, operation, jus
 	if s.Config != nil && s.Config.RequireJustification && strings.TrimSpace(justification) == "" {
 		return status.Error(codes.InvalidArgument, "admin justification required")
 	}
-	log.Info("Admin audit",
-		"caller", id.UserID,
-		"clientID", id.ClientID,
+	log.Info("Admin audit", append(security.AuditPrincipalFields(id.UserID, id.ClientID),
 		"role", security.RoleAdmin,
 		"operation", "grpc "+operation,
 		"requestID", security.RequestIDFromContext(ctx),
 		"justification", security.BoundAuditJustification(justification),
-	)
+	)...)
 	return nil
 }
 
