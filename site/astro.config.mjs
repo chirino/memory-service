@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import mdx from '@astrojs/mdx';
+import { unified } from '@astrojs/markdown-remark';
 import tailwindcss from '@tailwindcss/vite';
 import { remarkBasePath } from './remark-base-path.mjs';
 import { remarkMermaid } from './remark-mermaid.mjs';
@@ -20,14 +21,22 @@ export default defineConfig({
   site,
   base,
   integrations: [mdx()],
+  // Keep the whitespace between inline elements. Astro 7 defaults to 'jsx', which removes it.
+  compressHTML: true,
   vite: {
     plugins: [tailwindcss()],
+    build: {
+      // Astro 7 targets esnext, which drops prefixes such as -webkit-backdrop-filter that Safari before 18 needs.
+      cssTarget: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
+    },
     define: {
       'import.meta.env.PROJECT_VERSION': JSON.stringify(projectVersion),
     },
   },
   markdown: {
-    remarkPlugins: [remarkMermaid, remarkRegoPrism, remarkBasePath],
+    processor: unified({
+      remarkPlugins: [remarkMermaid, remarkRegoPrism, remarkBasePath],
+    }),
     shikiConfig: {
       theme: 'github-dark',
       wrap: true,

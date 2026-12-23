@@ -178,7 +178,7 @@ func TestAttachmentJobRecordsClientSpanWithRequestProvider(t *testing.T) {
 	var attachmentSpan bool
 	for time.Now().Before(deadline) {
 		for _, span := range h.Exporter.GetSpans() {
-			if span.SpanKind == trace.SpanKindClient && strings.Contains(span.Name, "HTTP GET") {
+			if span.SpanKind == trace.SpanKindClient && span.Name == http.MethodGet {
 				attachmentSpan = true
 				break
 			}
@@ -190,7 +190,7 @@ func TestAttachmentJobRecordsClientSpanWithRequestProvider(t *testing.T) {
 	}
 	require.True(t, attachmentSpan, "attachment client span must be exported by the server provider")
 	for _, span := range h.DecoyExporter.GetSpans() {
-		require.False(t, span.SpanKind == trace.SpanKindClient && strings.Contains(span.Name, "HTTP GET"),
+		require.False(t, span.SpanKind == trace.SpanKindClient && span.Name == http.MethodGet,
 			"attachment client span must not be exported by the decoy provider")
 	}
 }

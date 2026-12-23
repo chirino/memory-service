@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/devcontainers/base:bookworm
 
-ARG GO_VERSION=1.27.2
+ARG GO_VERSION=1.27.5
 ARG NODE_VERSION=22
 ARG USERNAME=vscode
 
@@ -95,7 +95,7 @@ RUN COMP_DIR="/etc/bash_completion.d" \
 # Install Go dev tools without writing root-owned files into runtime GOPATH.
 RUN GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/go-cache go install gotest.tools/gotestsum@latest \
     && GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/go-cache go install github.com/go-delve/delve/cmd/dlv@v1.27.2 \
-    && GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/go-cache go install github.com/air-verse/air@v1.67.4 \
+    && GOBIN=/usr/local/bin GOPATH=/tmp/go GOCACHE=/tmp/go-cache go install github.com/air-verse/air@v1.67.7 \
     && rm -rf /tmp/go /tmp/go-cache
 
 WORKDIR /home/vscode

@@ -12,6 +12,7 @@ Run the smallest verification that covers the files you changed.
 | Changed | Run |
 |---|---|
 | Go (`main.go`, `internal/`, `go.mod`) | `go build ./...` (or the affected packages), `go vet` on touched packages, and the relevant tests |
+| `go.mod`, Go toolchain version | `task govulncheck`, in addition to the Go checks above |
 | Java, Quarkus, Spring | `./java/mvnw -f java/pom.xml -pl <module> -am compile`; a full `compile` only for broad changes |
 | `frontends/chat-frontend/` | `npm run lint && npm run build` (or `task test:chat-frontend`) |
 | `frontends/developer/` | `npm run lint && npm test && npm run build` (or `task test:developer-frontend`) |

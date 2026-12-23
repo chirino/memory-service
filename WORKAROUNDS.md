@@ -20,6 +20,12 @@ Remove the Mach declaration when Zig ships `mach/mach_vm.h`. With reliable macOS
 - Why: The existing override kept transitive consumers on vulnerable 1.1.18. Version 1.1.21 fixes [CVE-2026-102277](https://github.com/advisories/GHSA-q2hr-2g5m-vwhr).
 - Proper fix: Remove the override when the upstream dependency constraints and lockfiles resolve a fixed version without it, then run both frontend verification tasks.
 
+## npm security overrides for exact upstream pins
+
+- What: Both frontend manifests override cross-spawn 7.x to 7.1.2 and semver 7.x to 7.8.6. The site manifest overrides postcss-selector-parser 6.x to 6.1.6.
+- Why: `@hey-api/shared` pins cross-spawn 7.0.6 and semver 7.8.4 exactly, and `@tailwindcss/typography` pins postcss-selector-parser 6.0.10 exactly. Those versions are affected by [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), and [GHSA-rj75-hqrm-r3gf](https://github.com/advisories/GHSA-rj75-hqrm-r3gf).
+- Proper fix: Remove each override when the upstream package resolves a fixed version without it, then run both frontend verification tasks and the site build.
+
 ## SQLite timestamp pairs
 
 - What: SQLite stores each timestamp as integer Unix seconds in `*_at` and normalized nanoseconds in `*_at_ns`. SQLite-only GORM builders expand model writes and projections. Raw SQL supplies both columns and two adjacent placeholders for each timestamp argument. The driver expands that argument, validates the resulting parameter count, and merges paired result columns into UTC dates. Nullable raw SQL timestamps accept `*time.Time` and `sql.NullTime`. Nil pointers and invalid `sql.NullTime` values bind two NULL parameters. Named timestamp parameters are unsupported. Bound parameters must belong to the first statement in a SQL batch.
