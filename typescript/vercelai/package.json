@@ -21,7 +21,7 @@
     "prettier": "prettier -w \"src/**/*.{ts,tsx,js}\""
   },
   "dependencies": {
-    "undici": "7.30.1"
+    "undici": "7.30.5"
   },
   "peerDependencies": {
     "@grpc/grpc-js": "^1.14.0",
@@ -37,9 +37,9 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "ai": "5.0.282",
-    "prettier": "3.10.1",
+    "@types/node": "^26.6.12",
+    "ai": "5.0.300",
+    "prettier": "3.10.3",
     "typescript": "^5.9.3"
   },
   "overrides": {

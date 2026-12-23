@@ -1,5 +1,5 @@
 # Build developer frontend
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend-builder
+FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS frontend-builder
 WORKDIR /build
 COPY frontends/developer/package*.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY frontends/developer/ ./
 RUN npm run build
 
 # Build Go binary
-FROM registry.access.redhat.com/ubi9/go-toolset:9.8@sha256:5e68f09a652ac6627a83c57655e42e24575efb278b54336039c9308607fc6b21 AS builder
+FROM registry.access.redhat.com/ubi9/go-toolset:9.9@sha256:73d40ef321e7988682000288b40c1b1406cd743267ab1653148117ab1a30f1cb AS builder
 USER 0
 WORKDIR /src
 ENV GOTOOLCHAIN=auto
@@ -22,7 +22,7 @@ RUN CGO_ENABLED=1 go build -buildvcs=false -tags "${GO_BUILD_TAGS}" -ldflags "-X
 
 # Runtime image. Keep it glibc-based: sqlite-vec does not compile cleanly against musl
 # without extra CFLAGS shims; the static musl build lives in Dockerfile.portable.
-FROM registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:7fbeae18dc9476399f565e68255f602a3374ea8614ba3d14843565131a13ff93
+FROM registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:cdad2bb34938366adda32bf0577b401825b78c0f07bcf2bbd3242b684320a5eb
 RUN microdnf install -y --nodocs \
     curl-minimal \
     sqlite-libs \

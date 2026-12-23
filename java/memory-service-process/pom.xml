@@ -57,7 +57,7 @@
     <plugins>
       <plugin>
         <artifactId>maven-enforcer-plugin</artifactId>
-        <version>3.6.3</version>
+        <version>3.7.0</version>
         <executions>
           <!-- The managed-process API is JDK-only at runtime; only test-scope dependencies are allowed. -->
           <execution>
