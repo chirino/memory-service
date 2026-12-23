@@ -89,7 +89,6 @@ updates:
   - package-ecosystem: "uv"
     directories:
       - "/python"
-      - "/python/examples/langchain/chat-langchain"
       - "/python/examples/langchain/doc-checkpoints/01-basic-agent"
       - "/python/examples/langchain/doc-checkpoints/02-with-memory"
       - "/python/examples/langchain/doc-checkpoints/03-with-history"
@@ -98,7 +97,6 @@ updates:
       - "/python/examples/langchain/doc-checkpoints/05-response-resumption"
       - "/python/examples/langchain/doc-checkpoints/06-sharing"
       - "/python/examples/langchain/doc-checkpoints/07-with-search"
-      - "/python/examples/langgraph/chat-langgraph"
       - "/python/examples/langgraph/doc-checkpoints/01-basic-langgraph"
       - "/python/examples/langgraph/doc-checkpoints/02-with-checkpointing"
       - "/python/examples/langgraph/doc-checkpoints/03-with-history"
