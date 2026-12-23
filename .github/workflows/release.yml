@@ -251,7 +251,7 @@ jobs:
           - platform: darwin/arm64
             platform-key: macos-arm64
             artifact-name: memory-service-macos-arm64
-            runner: macos-26
+            runner: ubuntu-24.04-arm
             build-kind: go
     steps:
       - name: Checkout
@@ -294,24 +294,23 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build macOS arm64 binary artifact
+      - name: Cross-compile macOS arm64 binary artifact
         if: matrix.build-kind == 'go'
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_REF: ${{ needs.prepare.outputs.checkout-ref }}
         run: |
           set -euo pipefail
+          # On reruns the tag can predate this workflow's build script.
+          if [[ "$RELEASE_REF" == refs/tags/* ]]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+            git restore --source="$GITHUB_SHA" --worktree -- .github/scripts/build-macos-arm64.sh
+          fi
+          .github/scripts/build-macos-arm64.sh "$RELEASE_VERSION"
 
-          mkdir -p dist
-          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 \
-            go build \
-              -buildvcs=false \
-              -tags "sqlite_fts5 sqlite_json" \
-              -ldflags "-X main.Version=$RELEASE_VERSION" \
-              -o dist/memory-service .
-          chmod +x dist/memory-service
-
-      - name: Smoke test binary
+      - name: Smoke test Linux binary
+        if: matrix.build-kind == 'docker'
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}

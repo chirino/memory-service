@@ -1,5 +1,13 @@
 # Workarounds
 
+## Cross-compiling the macOS ARM64 binary
+
+The macOS ARM64 runner pool can cancel queued jobs before they start. CI and releases use Zig on Linux ARM64 to build the macOS artifact. To smoke-test the published binary on Apple silicon, run the **Smoke test macOS release** workflow with the version excluding the leading `v`. This works even when the release skipped GitHub ZIPs.
+
+Zig lacks two headers needed by cgo. The build script uses the SQLite header shipped by go-sqlite3 for sqlite-vec and declares the single missing Mach function used by Prometheus. It allows unresolved references during cgo's per-package link because sqlite-vec calls SQLite functions defined in another package. Go's internal linker resolves them in the final executable. The build script checks the resulting symbols because Linux cannot run the binary.
+
+Remove the Mach declaration when Zig ships `mach/mach_vm.h`. With reliable macOS runner capacity, both workflows could build and smoke-test on Apple silicon again.
+
 ## Godog tag filter operators
 
 - What: Site test commands use comma, `&&`, and `~` tag operators, and the suite rejects a run that selects scenarios but executes none.

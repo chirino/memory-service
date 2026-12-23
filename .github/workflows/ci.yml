@@ -439,7 +439,7 @@ jobs:
           retention-days: 1
 
   artifacts:
-    runs-on: ${{ matrix.job == 'artifact-memory-service-macos-arm64' && 'macos-26' || (endsWith(matrix.job, 'linux-arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}
+    runs-on: ${{ endsWith(matrix.job, '-arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: true
       matrix:
@@ -517,22 +517,12 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Build macOS arm64 binary artifact
+      - name: Cross-compile and verify macOS arm64 binary on Linux
         if: matrix.job == 'artifact-memory-service-macos-arm64'
-        shell: bash
-        run: |
-          set -euo pipefail
+        run: .github/scripts/build-macos-arm64.sh "$GITHUB_SHA"
 
-          mkdir -p dist
-          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 \
-            go build \
-              -buildvcs=false \
-              -tags "sqlite_fts5 sqlite_json" \
-              -ldflags "-X main.Version=${{ github.sha }}" \
-              -o dist/memory-service .
-          chmod +x dist/memory-service
-
-      - name: Smoke test binary
+      - name: Smoke test Linux binary
+        if: startsWith(matrix.job, 'artifact-memory-service-linux-')
         shell: bash
         run: |
           set -euo pipefail
