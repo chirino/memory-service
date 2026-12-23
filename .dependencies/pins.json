@@ -12,19 +12,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "astro",
-      "pinnedVersion": "5.x (range ^5.7.10 in site/package.json)",
-      "location": "site/package.json",
-      "class": "user-defined",
-      "reason": "astro 7.x upgrade backed out: build fails with breaking Sätteri markdown processor change — @astrojs/markdown-remark was removed from astro 7.x default markdown pipeline and the site's astro.config.mjs uses the old remarkPlugins API. Not a cooldown hold; this is a compatibility hold requiring site config migration.",
-      "introducedBy": "dependency-update",
-      "introducedAt": "2026-09-25",
-      "blockedVersion": "7.x",
-      "reviewAfter": "when site/astro.config.mjs is migrated to astro 7 Sätteri markdown API",
-      "verification": "cd site && npm run build"
-    },
-    {
-      "ecosystem": "npm",
       "name": "lucide-react",
       "pinnedVersion": "0.x (resolved 0.562.0)",
       "location": "frontends/developer/package.json",

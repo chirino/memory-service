@@ -12,7 +12,7 @@ This directory contains the Astro-based static site for Memory Service documenta
 
 ### Prerequisites
 
-- Node.js 20+ 
+- Node.js 22.12+
 - npm (or pnpm/yarn)
 
 ### Getting Started
@@ -218,7 +218,7 @@ ASTRO_BASE=/memory-service/ npm run build
 ### Build Errors
 
 - **Missing dependencies**: Run `npm ci` to ensure clean install
-- **Node version**: Ensure Node.js 20+ is installed
+- **Node version**: Ensure Node.js 22.12+ is installed
 - **TypeScript errors**: Check `tsconfig.json` extends Astro's config
 
 ### Broken Links/Assets
