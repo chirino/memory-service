@@ -404,10 +404,16 @@ The cache layout stays `<cacheDirectory>/<platform>/<sha256>/memory-service`.
 ### Release workflow
 
 ```text
-binary-artifact (x3) ──► binary-oci ──► java-release ──► github-release
+binary-artifact (x3) ──► binary-oci ──► java-release ──► finish
 ```
 
-Both jobs use `.github/scripts/binary-oci.sh`, which CI also runs against a local registry:
+All three binary builds run on Linux. The two Linux binaries run a version check on their target architectures.
+The ARM64 Linux job that cross-compiles for macOS checks the Mach-O architecture, embedded
+version and SQLite symbols. After publication, run **Smoke test macOS release** in GitHub Actions
+with the version (for example, `0.6.0`) to run the published binary on Apple silicon and check its
+version. This separate workflow pulls from GHCR, so it also works when GitHub ZIPs are disabled.
+
+The workflows share `.github/scripts/binary-oci.sh`, which CI also runs against a local registry:
 `push` gzips and pushes the three executables, and `stage` pulls the manifest and layers, checks
 each layer's digest and size, and writes each platform's executable, `memory-service.sha256`, and
 `memory-service.oci.properties`. With `ORAS_ANONYMOUS=true`, `stage` ignores stored registry
@@ -645,6 +651,6 @@ export ORAS_PLAIN_HTTP=true
   -pl :memory-service-process,:memory-service-binary-linux-amd64,:memory-service-binary-linux-arm64,:memory-service-binary-macos-arm64,:memory-service-binaries \
   -am clean install
 docker stop binary-registry
-actionlint .github/workflows/ci.yml .github/workflows/release.yml
+actionlint .github/workflows/{ci,release,smoke-test-macos-release}.yml
 task test:site
 ```
