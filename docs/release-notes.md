@@ -10,6 +10,7 @@
 - REST, memory-kind, and admin event-stream entries gain a `clientID` field (the authenticated client). On REST entries it follows `userID`. Parsers that match fields by position instead of by key must be updated.
 - The gRPC admin inspection services (`AdminConversationsService`, `AdminEntriesService`, `AdminMemoriesService`) now write an `Admin audit` entry per call, including denied calls (`role=none`). Dashboards or alerts that count `Admin audit` lines will see more of them.
 - REST admin requests rejected with `400` because `--admin-require-justification` is set are now recorded.
+- Admin requests whose handler panics are now recorded (status `500` on REST, `Internal` on gRPC). The response and the operation event are unchanged.
 
 See the Admin APIs documentation page (`/docs/concepts/admin-apis/`) for the fields and coverage.
 

@@ -105,6 +105,27 @@ Feature: No-OIDC API key authentication over gRPC
     """
     Then the gRPC response should have status "UNAUTHENTICATED"
 
+  Scenario: Admin gRPC call with invalid credentials is audited with role none
+    Given API key "agent-api-key-1" maps to client "agent"
+    And client "agent" has the "admin" role
+    And memory-service is running with API keys and no OIDC
+    And set "probeSuffix" to a new UUID
+    And I use gRPC metadata:
+      | x-api-key | not-a-configured-key |
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "unauth-${probeSuffix}"
+    """
+    Then the gRPC response should have status "UNAUTHENTICATED"
+    And an admin audit record should contain all of:
+    """
+    userID=""
+    clientID=""
+    role=none
+    status=Unauthenticated
+    conversationID=unauth-${probeSuffix}
+    """
+
   Scenario: Required justification is enforced on admin gRPC conversation and memory reads
     Given API key "agent-api-key-1" maps to client "agent"
     And client "agent" has the "admin" role

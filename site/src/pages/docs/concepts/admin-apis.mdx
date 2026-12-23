@@ -113,13 +113,13 @@ The log level is controlled via the `MEMORY_SERVICE_LOG_LEVEL` environment varia
 
 `Admin audit` entries are written for:
 
-- every REST request under `/v1/admin/` and `/admin/v1/`, including unauthenticated, denied, failed, and justification-rejected requests;
-- gRPC calls to `AdminConversationsService`, `AdminEntriesService`, and `AdminMemoriesService`, including denied calls that reach the service;
+- every REST request under `/v1/admin/` and `/admin/v1/`, including unauthenticated, denied, failed, justification-rejected, and panicking requests (a panic is recorded as status `500` before the normal error handling takes over);
+- gRPC calls to `AdminConversationsService`, `AdminEntriesService`, and `AdminMemoriesService`, including unauthenticated, denied, failed, and panicking calls (a panic is recorded as status `Internal`);
 - admin event streams, memory-kind administration, and `SubscribeEvents` with admin scope, which write their own entries (the gRPC event stream entry is written only when a justification is supplied).
 
 Not every administrative call produces an `Admin audit` entry:
 
-- A gRPC request that fails authentication is rejected before the audit entry is written. REST records such a request with `role=none`. For gRPC, use the operation event described below.
+- A request rejected by the **source rate limiter** is not recorded. The limiter runs before authentication and before the audit step, on both REST and gRPC. Requests with missing or invalid credentials are not affected: they are recorded with `userID=""` and `role=none` on both transports. For rate-limited requests, use the operation event described below.
 - `AdminCheckpointService` is processor machinery rather than operator inspection and is not audited this way.
 - **Indexer reads are not audited.** `GET /v1/conversations/unindexed` and gRPC `SearchService.ListUnindexedEntries` return decrypted, full entry content for all users to an identity holding `indexer` or `admin`. They sit outside the admin route prefixes and the audited gRPC services, so they write no `Admin audit` entry and accept no justification. They still produce the canonical operation event. Treat the `indexer` role as sensitive data access and restrict it accordingly.
 
