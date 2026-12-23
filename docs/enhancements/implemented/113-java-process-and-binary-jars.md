@@ -90,10 +90,9 @@ try (MemoryServiceProcess service = MemoryServiceProcess.builder(stateDirectory)
 
 ### Release handoff
 
-The release workflow prepares the version, builds and smoke-tests all native binaries in parallel,
-then downloads them into a Java release job. That job generates checksum metadata, activates the
-`binary-jars` Maven profile, validates the complete bundle, and publishes it. Snapshot publication
-continues to publish only the normal Java modules, including `memory-service-process`.
+[Enhancement 119](119-oci-native-binary-distribution.md#release-workflow) replaced the original
+binary JAR handoff with OCI distribution and describes the current release checks. Snapshot
+publication continues to publish only the normal Java modules, including `memory-service-process`.
 
 ## Security Considerations
 
