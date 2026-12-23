@@ -66,7 +66,7 @@ Each audit log entry is emitted as a structured `INFO`-level log message with th
 
 | Field                                   | REST | gRPC | Description                                                                                                                                                                  |
 | --------------------------------------- | ---- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `caller`                                | Yes  | Yes  | The authenticated user ID. Empty for an API-key-only service principal. In text output the logger renders this key as `<user>`.                                              |
+| `userID`                                | Yes  | Yes  | The authenticated user ID. Empty (`userID=""`) for an API-key-only service principal.                                                                                        |
 | `clientID`                              | Yes  | Yes  | The authenticated client ID (API-key client or OIDC client). Never taken from request text.                                                                                  |
 | `role`                                  | Yes  | Yes  | The effective admin role: `admin`, `auditor`, or `none` when the caller was denied.                                                                                          |
 | `method`, `path`                        | Yes  | No   | HTTP method and request path. The path contains the target resource ID.                                                                                                      |
@@ -83,29 +83,29 @@ Representative entries captured from the BDD test suite, as written by the defau
 
 ```text
 # REST: an auditor reads a conversation
-INFO Admin audit <charlie-aee64f5f> clientID="" role=auditor method=GET path=/v1/admin/conversations/016efa84-e815-4052-8025-75221424e6ee status=200 requestId=fc6d47d2-12d2-489f-8457-03e7c1a6f23a clientIP=127.0.0.1 justification=""
+INFO Admin audit userID=charlie-aee64f5f clientID="" role=auditor method=GET path=/v1/admin/conversations/016efa84-e815-4052-8025-75221424e6ee status=200 requestId=fc6d47d2-12d2-489f-8457-03e7c1a6f23a clientIP=127.0.0.1 justification=""
 
 # REST: an API-key-only admin client
-INFO Admin audit <> clientID=agent role=admin method=GET path=/v1/admin/conversations status=200 requestId=e14fad78-b4bc-4d4e-a540-8263cd5a7e83 clientIP=127.0.0.1 justification="service inspection"
+INFO Admin audit userID="" clientID=agent role=admin method=GET path=/v1/admin/conversations status=200 requestId=e14fad78-b4bc-4d4e-a540-8263cd5a7e83 clientIP=127.0.0.1 justification="service inspection"
 
 # gRPC: an admin reads a conversation with a justification
-INFO Admin audit <alice> clientID="" role=admin operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=OK requestID=135db745-51d1-4644-8160-5394e86b014d conversationID=3c318075-cad0-4384-8969-04d8822d69b8 justification=grpc-case-42
+INFO Admin audit userID=alice clientID="" role=admin operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=OK requestID=135db745-51d1-4644-8160-5394e86b014d conversationID=3c318075-cad0-4384-8969-04d8822d69b8 justification=grpc-case-42
 
 # gRPC: a non-admin attempt is denied and recorded with role=none
-INFO Admin audit <bob> clientID="" role=none operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=PermissionDenied requestID=9b579272-6a71-4ca3-94de-b31fb2f952b2 conversationID=5ef5fe07-a80f-4fd2-99bf-4d5123d1a8c2 justification=""
+INFO Admin audit userID=bob clientID="" role=none operation="grpc /memory.v1.AdminConversationsService/GetConversation" status=PermissionDenied requestID=9b579272-6a71-4ca3-94de-b31fb2f952b2 conversationID=5ef5fe07-a80f-4fd2-99bf-4d5123d1a8c2 justification=""
 ```
 
 A denied call returns the normal `403` (REST) or `PERMISSION_DENIED` (gRPC) error and no protected content.
 
-The justification written to any `Admin audit` entry is truncated to 1024 characters; the request itself still carries the full value.
+The user ID, client ID, path, and justification come from the caller or the identity provider, so they are treated as untrusted log input. Each is bounded (256 characters for IDs and path, 1024 for the justification; longer values end in `…[truncated]`), and control characters such as newlines are escaped as `\uXXXX`. A value cannot end an entry and start another one, in either the text or JSON log format. The request itself still carries the full justification. The user ID is logged as `userID` rather than the logging library's reserved `caller` key, which the text format writes as `<value>` without escaping.
 
 The table describes the REST middleware and the gRPC interceptor. Three other sites write their own `Admin audit` entries with a smaller field set:
 
 | Site                                         | Fields recorded                                                                                                                                                                                                      |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| REST admin event stream (`/v1/admin/events`) | `caller`, `clientID`, `action` (`event_stream_open`, `event_stream_active`), `requestId`, `justification`. No `role`, `method`, or `path`. The REST middleware also writes its own full record for the same request. |
-| gRPC `AdminMemoryKindService`                | `caller`, `clientID`, `role` (always `admin`), `operation`, `requestID`, `justification`. No target ID or status.                                                                                                    |
-| gRPC `SubscribeEvents` with admin scope      | `caller`, `clientID`, `operation`, `requestID`, `justification`. Written only when a justification is supplied. No `role`.                                                                                           |
+| REST admin event stream (`/v1/admin/events`) | `userID`, `clientID`, `action` (`event_stream_open`, `event_stream_active`), `requestId`, `justification`. No `role`, `method`, or `path`. The REST middleware also writes its own full record for the same request. |
+| gRPC `AdminMemoryKindService`                | `userID`, `clientID`, `role` (always `admin`), `operation`, `requestID`, `justification`. No target ID or status.                                                                                                    |
+| gRPC `SubscribeEvents` with admin scope      | `userID`, `clientID`, `operation`, `requestID`, `justification`. Written only when a justification is supplied. No `role`.                                                                                           |
 
 The log level is controlled via the `MEMORY_SERVICE_LOG_LEVEL` environment variable (default: `info`). To route admin audit entries to a separate sink, filter on the `Admin audit` message prefix in your log aggregation pipeline.
 
