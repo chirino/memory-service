@@ -563,8 +563,8 @@ func (s *ConversationsServer) ListConversations(ctx context.Context, req *pb.Lis
 			Id:          string(cs.ID),
 			Title:       cs.Title,
 			OwnerUserId: cs.OwnerUserID,
-			CreatedAt:   cs.CreatedAt.Format("2006-01-02T15:04:05Z"),
-			UpdatedAt:   cs.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+			CreatedAt:   formatTimestamp(cs.CreatedAt),
+			UpdatedAt:   formatTimestamp(cs.UpdatedAt),
 			AccessLevel: mapAccessLevel(cs.AccessLevel),
 			Archived:    cs.ArchivedAt != nil,
 		}
@@ -853,7 +853,7 @@ func (s *ConversationsServer) ListForks(ctx context.Context, req *pb.ListForksRe
 	for _, point := range forks.ForkPoints {
 		protoPoint := &pb.ConversationForkPoint{EntryId: uuidToBytes(point.EntryID)}
 		for _, option := range point.Options {
-			protoOption := &pb.ConversationForkOption{ConversationId: option.ConversationID, Title: option.Title, Preview: option.Preview, CreatedAt: option.CreatedAt.Format("2006-01-02T15:04:05Z")}
+			protoOption := &pb.ConversationForkOption{ConversationId: option.ConversationID, Title: option.Title, Preview: option.Preview, CreatedAt: formatTimestamp(option.CreatedAt)}
 			if option.EntryID != nil {
 				value := uuidToBytes(*option.EntryID)
 				protoOption.EntryId = value
@@ -908,8 +908,8 @@ func (s *ConversationsServer) ListChildConversations(ctx context.Context, req *p
 			Id:          string(cs.ID),
 			Title:       cs.Title,
 			OwnerUserId: cs.OwnerUserID,
-			CreatedAt:   cs.CreatedAt.Format("2006-01-02T15:04:05Z"),
-			UpdatedAt:   cs.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+			CreatedAt:   formatTimestamp(cs.CreatedAt),
+			UpdatedAt:   formatTimestamp(cs.UpdatedAt),
 			AccessLevel: mapAccessLevel(cs.AccessLevel),
 			Archived:    cs.ArchivedAt != nil,
 		}
@@ -932,8 +932,8 @@ func conversationToProto(conv *registrystore.ConversationDetail) *pb.Conversatio
 		Id:                    string(conv.ID),
 		Title:                 conv.Title,
 		OwnerUserId:           conv.OwnerUserID,
-		CreatedAt:             conv.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt:             conv.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:             formatTimestamp(conv.CreatedAt),
+		UpdatedAt:             formatTimestamp(conv.UpdatedAt),
 		AccessLevel:           mapAccessLevel(conv.AccessLevel),
 		Archived:              conv.ArchivedAt != nil,
 		HasResponseInProgress: conv.HasResponseInProgress,
@@ -966,8 +966,8 @@ func adminConversationSummaryToProto(cs *registrystore.ConversationSummary) *pb.
 		Id:                  string(cs.ID),
 		Title:               cs.Title,
 		OwnerUserId:         cs.OwnerUserID,
-		CreatedAt:           cs.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt:           cs.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:           formatTimestamp(cs.CreatedAt),
+		UpdatedAt:           formatTimestamp(cs.UpdatedAt),
 		AccessLevel:         mapAccessLevel(cs.AccessLevel),
 		Archived:            cs.ArchivedAt != nil,
 		ClientId:            cs.ClientID,
@@ -995,8 +995,8 @@ func adminChildConversationSummaryToProto(cs *registrystore.ConversationSummary)
 		Id:                  string(cs.ID),
 		Title:               cs.Title,
 		OwnerUserId:         cs.OwnerUserID,
-		CreatedAt:           cs.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt:           cs.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:           formatTimestamp(cs.CreatedAt),
+		UpdatedAt:           formatTimestamp(cs.UpdatedAt),
 		AccessLevel:         mapAccessLevel(cs.AccessLevel),
 		Archived:            cs.ArchivedAt != nil,
 		ClientId:            cs.ClientID,
@@ -1019,8 +1019,8 @@ func adminConversationToProto(conv *registrystore.ConversationDetail) *pb.AdminC
 		Id:                    string(conv.ID),
 		Title:                 conv.Title,
 		OwnerUserId:           conv.OwnerUserID,
-		CreatedAt:             conv.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt:             conv.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:             formatTimestamp(conv.CreatedAt),
+		UpdatedAt:             formatTimestamp(conv.UpdatedAt),
 		AccessLevel:           mapAccessLevel(conv.AccessLevel),
 		Archived:              conv.ArchivedAt != nil,
 		ClientId:              conv.ClientID,
@@ -1669,7 +1669,7 @@ func (s *AdminConversationsServer) ListMemberships(ctx context.Context, req *pb.
 			ConversationId: string(convID),
 			UserId:         m.UserID,
 			AccessLevel:    mapAccessLevel(m.AccessLevel),
-			CreatedAt:      m.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			CreatedAt:      formatTimestamp(m.CreatedAt),
 		})
 	}
 	if cursor != nil {
@@ -1703,7 +1703,7 @@ func (s *AdminConversationsServer) ListForks(ctx context.Context, req *pb.AdminL
 				ConversationId: option.ConversationID,
 				Title:          option.Title,
 				Preview:        option.Preview,
-				CreatedAt:      option.CreatedAt.Format("2006-01-02T15:04:05Z"),
+				CreatedAt:      formatTimestamp(option.CreatedAt),
 			}
 			if option.EntryID != nil {
 				protoOption.EntryId = uuidToBytes(*option.EntryID)
@@ -2604,6 +2604,11 @@ func linkGRPCAttachmentLinks(ctx context.Context, store registrystore.MemoryStor
 	return nil
 }
 
+// formatTimestamp converts to UTC first because the layout's Z is a literal.
+func formatTimestamp(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05Z")
+}
+
 // validatedTimestampAsTime calls CheckValid on ts and returns its UTC time, or
 // a gRPC INVALID_ARGUMENT status error if the timestamp is out of range.
 func validatedTimestampAsTime(ts *timestamppb.Timestamp, field string) (time.Time, error) {
@@ -2619,7 +2624,7 @@ func entryToProto(e *model.Entry) *pb.Entry {
 		ConversationId: string(e.ConversationID),
 		Channel:        mapChannel(e.Channel),
 		ContentType:    e.ContentType,
-		CreatedAt:      e.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:      formatTimestamp(e.CreatedAt),
 	}
 	if e.UserID != nil {
 		entry.UserId = *e.UserID
@@ -2708,7 +2713,7 @@ func (s *MembershipsServer) ListMemberships(ctx context.Context, req *pb.ListMem
 			ConversationId: string(convID),
 			UserId:         m.UserID,
 			AccessLevel:    mapAccessLevel(m.AccessLevel),
-			CreatedAt:      m.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			CreatedAt:      formatTimestamp(m.CreatedAt),
 		})
 	}
 	if cursor != nil {
@@ -2767,7 +2772,7 @@ func (s *MembershipsServer) ShareConversation(ctx context.Context, req *pb.Share
 		ConversationId: string(convID),
 		UserId:         m.UserID,
 		AccessLevel:    mapAccessLevel(m.AccessLevel),
-		CreatedAt:      m.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:      formatTimestamp(m.CreatedAt),
 	}, nil
 }
 
@@ -2821,7 +2826,7 @@ func (s *MembershipsServer) UpdateMembership(ctx context.Context, req *pb.Update
 		ConversationId: string(convID),
 		UserId:         m.UserID,
 		AccessLevel:    mapAccessLevel(m.AccessLevel),
-		CreatedAt:      m.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:      formatTimestamp(m.CreatedAt),
 	}, nil
 }
 
@@ -2946,7 +2951,7 @@ func (s *TransfersServer) ListOwnershipTransfers(ctx context.Context, req *pb.Li
 			ConversationId: string(t.ConversationID),
 			FromUserId:     t.FromUserID,
 			ToUserId:       t.ToUserID,
-			CreatedAt:      t.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			CreatedAt:      formatTimestamp(t.CreatedAt),
 		})
 	}
 	if cursor != nil {
@@ -2981,7 +2986,7 @@ func (s *TransfersServer) GetOwnershipTransfer(ctx context.Context, req *pb.GetO
 		ConversationId: string(t.ConversationID),
 		FromUserId:     t.FromUserID,
 		ToUserId:       t.ToUserID,
-		CreatedAt:      t.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:      formatTimestamp(t.CreatedAt),
 	}, nil
 }
 
@@ -3011,7 +3016,7 @@ func (s *TransfersServer) CreateOwnershipTransfer(ctx context.Context, req *pb.C
 		ConversationId: string(t.ConversationID),
 		FromUserId:     t.FromUserID,
 		ToUserId:       t.ToUserID,
-		CreatedAt:      t.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:      formatTimestamp(t.CreatedAt),
 	}, nil
 }
 

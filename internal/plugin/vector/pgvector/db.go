@@ -6,15 +6,15 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/chirino/memory-service/internal/postgresdb"
 	internaltracing "github.com/chirino/memory-service/internal/tracing"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"gorm.io/plugin/opentelemetry/tracing"
 )
 
 func openGormDB(ctx context.Context, dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+	db, err := postgresdb.Open(dsn, &gorm.Config{
 		Logger: logger.Discard,
 	})
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 	coreepisodic "github.com/chirino/memory-service/internal/episodic"
 	"github.com/chirino/memory-service/internal/model"
 	"github.com/chirino/memory-service/internal/plugin/store/sqlentry"
+	"github.com/chirino/memory-service/internal/postgresdb"
 	registrycache "github.com/chirino/memory-service/internal/registry/cache"
 	registrymigrate "github.com/chirino/memory-service/internal/registry/migrate"
 	registrystore "github.com/chirino/memory-service/internal/registry/store"
@@ -28,7 +29,6 @@ import (
 	"github.com/chirino/memory-service/internal/txscope"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/plugin/opentelemetry/tracing"
@@ -39,7 +39,7 @@ func init() {
 		Name: "postgres",
 		Loader: func(ctx context.Context) (registrystore.MemoryStore, error) {
 			cfg := config.FromContext(ctx)
-			db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{})
+			db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{})
 			if err != nil {
 				return nil, fmt.Errorf("failed to connect to postgres: %w", err)
 			}
@@ -104,7 +104,7 @@ func (m *postgresMigrator) Migrate(ctx context.Context) error {
 		return nil // skip if not using postgres
 	}
 	log.Info("Running migration", "name", m.Name())
-	db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{})
+	db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{})
 	if err != nil {
 		return fmt.Errorf("migration: failed to connect: %w", err)
 	}
