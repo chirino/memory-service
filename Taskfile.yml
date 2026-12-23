@@ -149,6 +149,16 @@ tasks:
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*,S1*,QF*,-SA1019' -tags="$tags" "$@"
         done
 
+  govulncheck:
+    desc: Report known vulnerabilities in the Go code, its dependencies, and the Go standard library
+    cmds:
+      - |
+        set -eu
+        export CGO_ENABLED=1
+        packages=$(go list -tags=sqlite_fts5 ./...)
+        set -- $(printf '%s\n' "$packages" | grep -v '/node_modules/')
+        go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags=sqlite_fts5 {{.CLI_ARGS}} "$@"
+
   install:go:
     desc: install go binary
     cmds:
