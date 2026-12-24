@@ -26,6 +26,12 @@ Remove the Mach declaration when Zig ships `mach/mach_vm.h`. With reliable macOS
 - Why: `@hey-api/shared` pins cross-spawn 7.0.6 and semver 7.8.4 exactly, and `@tailwindcss/typography` pins postcss-selector-parser 6.0.10 exactly. Those versions are affected by [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), and [GHSA-rj75-hqrm-r3gf](https://github.com/advisories/GHSA-rj75-hqrm-r3gf).
 - Proper fix: Remove each override when the upstream package resolves a fixed version without it, then run both frontend verification tasks and the site build.
 
+## Site svgo dependency overrides
+
+- What: The site manifest overrides css-select to 7.0.0 and css-what to 8.1.0 under svgo.
+- Why: Astro installs svgo 4.1.0, which only accepts css-select 6 and css-what 7. Those versions bring in css-what and domutils releases with open advisories, including [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) and [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942). The site does not set `experimental.svgOptimizer`, so Astro never loads svgo.
+- Proper fix: Remove the overrides when svgo releases [svg/svgo#2357](https://github.com/svg/svgo/pull/2357) or an equivalent update, then run the site build.
+
 ## SQLite timestamp pairs
 
 - What: SQLite stores each timestamp as integer Unix seconds in `*_at` and normalized nanoseconds in `*_at_ns`. SQLite-only GORM builders expand model writes and projections. Raw SQL supplies both columns and two adjacent placeholders for each timestamp argument. The driver expands that argument, validates the resulting parameter count, and merges paired result columns into UTC dates. Nullable raw SQL timestamps accept `*time.Time` and `sql.NullTime`. Nil pointers and invalid `sql.NullTime` values bind two NULL parameters. Named timestamp parameters are unsupported. Bound parameters must belong to the first statement in a SQL batch.
