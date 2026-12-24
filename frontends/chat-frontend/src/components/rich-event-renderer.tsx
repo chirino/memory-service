@@ -8,7 +8,7 @@
  * - ToolExecuted: Tool execution result
  */
 import { useState } from "react";
-import { Streamdown } from "streamdown";
+import { Markdown } from "@/components/markdown";
 import { ChevronDown, ChevronRight, Loader2, Wrench, CheckCircle2, Brain } from "lucide-react";
 import type { ChatEvent } from "@/components/conversation";
 
@@ -157,7 +157,7 @@ function groupAdjacentTextEvents(events: ChatEvent[]): EventGroup[] {
 function EventBlock({ group, isStreaming }: { group: EventGroup; isStreaming: boolean }) {
   switch (group.type) {
     case "text":
-      return <Streamdown isAnimating={isStreaming}>{group.content}</Streamdown>;
+      return <Markdown isAnimating={isStreaming}>{group.content}</Markdown>;
     case "thinking":
       return <ThinkingSection content={group.content} isStreaming={isStreaming} />;
     case "tool-pending":
@@ -199,7 +199,7 @@ function ThinkingSection({ content, isStreaming = false }: ThinkingSectionProps)
       {isExpanded && (
         <div className="border-t border-stone/10 px-3 py-2">
           <div className="whitespace-pre-wrap text-sm italic text-stone/80">
-            <Streamdown isAnimating={isStreaming}>{content}</Streamdown>
+            <Markdown isAnimating={isStreaming}>{content}</Markdown>
           </div>
         </div>
       )}
@@ -263,13 +263,13 @@ function ToolCallCard({ name, input, output, status }: ToolCallCardProps) {
         <div className="border-t border-stone/10 px-3 py-2">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-stone">Args</p>
           <div className="text-sm text-ink">
-            <Streamdown>{formatToolPayload(input, "no args")}</Streamdown>
+            <Markdown>{formatToolPayload(input, "no args")}</Markdown>
           </div>
           {!isPending && (
             <>
               <p className="mb-2 mt-4 text-xs font-medium uppercase tracking-wide text-stone">Output</p>
               <div className="text-sm text-ink">
-                <Streamdown>{formatToolPayload(output, "no output")}</Streamdown>
+                <Markdown>{formatToolPayload(output, "no output")}</Markdown>
               </div>
             </>
           )}

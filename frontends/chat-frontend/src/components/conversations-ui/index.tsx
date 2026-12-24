@@ -15,7 +15,7 @@ import {
   useConversationInput,
   useConversationStreaming,
 } from "@/components/conversation";
-import { Streamdown } from "streamdown";
+import { Markdown } from "@/components/markdown";
 import { RichEventRenderer } from "@/components/rich-event-renderer";
 import type React from "react";
 import {
@@ -429,7 +429,7 @@ function ConversationsUIMessageRow({
                 {hasRenderableRichEvents(message.events) ? (
                   <RichEventRenderer events={message.events ?? []} isStreaming={isStreaming} />
                 ) : message.content ? (
-                  <Streamdown isAnimating={isStreaming}>{message.content}</Streamdown>
+                  <Markdown isAnimating={isStreaming}>{message.content}</Markdown>
                 ) : null}
                 {isStreaming && (
                   <span className="ml-1 inline-flex">
