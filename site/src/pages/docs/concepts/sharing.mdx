@@ -18,12 +18,12 @@ Every conversation has:
 
 The Memory Service uses four hierarchical access levels:
 
-| Access Level | Can Read | Can Write | Can Share    | Can Transfer Ownership | Notes                                |
-| ------------ | -------- | --------- | ------------ | ---------------------- | ------------------------------------ |
-| **owner**    | ✅       | ✅        | ✅           | ✅                     | Only one owner per conversation      |
-| **manager**  | ✅       | ✅        | ✅ (limited) | ❌                     | Can add/remove writer/reader members |
-| **writer**   | ✅       | ✅        | ❌           | ❌                     | Can participate in conversations     |
-| **reader**   | ✅       | ❌        | ❌           | ❌                     | Read-only access                     |
+| Access Level | Can Read | Can Write | Can Share    | Can Transfer Ownership | Notes                               |
+| ------------ | -------- | --------- | ------------ | ---------------------- | ----------------------------------- |
+| **owner**    | ✅       | ✅        | ✅           | ✅                     | Only one owner per conversation     |
+| **manager**  | ✅       | ✅        | ✅ (limited) | ❌                     | Can manage readers and writers only |
+| **writer**   | ✅       | ✅        | ❌           | ❌                     | Can participate in conversations    |
+| **reader**   | ✅       | ❌        | ❌           | ❌                     | Read-only access                    |
 
 **Sharing constraints:**
 
@@ -56,8 +56,8 @@ Managers can collaborate and invite others, but cannot transfer ownership:
 - ✅ Read conversation entries
 - ✅ Write new entries
 - ✅ Fork the conversation
-- ✅ Share with others (limited to writer and reader levels only)
-- ❌ Cannot assign manager level to others
+- ✅ Add, update, and remove readers and writers
+- ❌ Cannot grant manager access or change or remove another manager
 - ❌ Cannot transfer ownership
 - ❌ Cannot delete the conversation
 
@@ -104,32 +104,19 @@ Readers have read-only access:
 
 ### Adding Members
 
-Owners and managers can add new members to a conversation by specifying:
-
-- **User ID** - The identifier of the user to add
-- **Access Level** - The permission level to grant
-
-**Constraints:**
-
-- Owners can assign: manager, writer, or reader
-- Managers can assign: writer or reader only
-- Writers and readers cannot add members
+To add a member, specify a user ID and an access level. Owners can grant manager, writer, or reader access. Managers can grant only writer or reader access.
 
 ### Updating Access Levels
 
-Members' access levels can be promoted or demoted:
+Owners can change another member's access level to manager, writer, or reader. Managers can promote a reader to writer or demote a writer to reader.
 
-- Owners can change any member to manager, writer, or reader
-- Managers can change writer/reader members between those two levels
-- Cannot promote someone to owner (use ownership transfer instead)
+No one can change their own access level. Changing the owner requires an [ownership transfer](#ownership-transfer).
 
 ### Removing Members
 
-Owners and managers can remove members from conversations:
+Owners can remove managers, writers, and readers. Managers can remove only writers and readers. No one can remove the owner or their own membership.
 
-- Once removed, the user loses all access
-- Removed users can be re-added later if needed
-- Cannot remove the owner (must transfer ownership first)
+A removed member loses access to the entire fork tree and can be added again later.
 
 ## Ownership Transfer
 

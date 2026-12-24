@@ -1,4 +1,4 @@
-FROM docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend-builder
+FROM docker.io/library/node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS frontend-builder
 
 WORKDIR /build
 COPY frontends/chat-frontend/package.json .
@@ -8,7 +8,7 @@ RUN npm install
 COPY frontends/chat-frontend .
 RUN npm run build
 
-FROM registry.access.redhat.com/ubi9/openjdk-25:1.24-3.1789373085 AS build
+FROM registry.access.redhat.com/ubi9/openjdk-25:1.24-6 AS build
 
 USER 0
 
@@ -48,7 +48,7 @@ COPY --chmod=755 --from=frontend-builder /build/dist ./java/quarkus/examples/cha
 COPY . .
 RUN ./java/mvnw -B -q --no-transfer-progress -f java/pom.xml -am -pl :memory-service-extension-deployment,:chat-quarkus clean install -DskipTests
 
-FROM registry.access.redhat.com/ubi9/openjdk-25:1.24-3.1789373085
+FROM registry.access.redhat.com/ubi9/openjdk-25:1.24-6
 
 ENV LANGUAGE='en_US:en'
 

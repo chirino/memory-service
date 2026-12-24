@@ -18,7 +18,7 @@ import (
 
 // Image is the ClickHouse server image used by tests. It must match the clickhouse service
 // image in compose.yaml; TestImageMatchesCompose enforces that.
-const Image = "clickhouse/clickhouse-server:26.8.8.8"
+const Image = "clickhouse/clickhouse-server:26.8.65.19"
 
 // AdminUser and AdminPassword authenticate the server's administrative user.
 const (

@@ -21,6 +21,7 @@ import (
 	"github.com/chirino/memory-service/internal/model"
 	"github.com/chirino/memory-service/internal/plugin/store/sqlentry"
 	"github.com/chirino/memory-service/internal/plugin/store/sqlitecodec"
+	"github.com/chirino/memory-service/internal/plugin/store/sqlmembership"
 	registrycache "github.com/chirino/memory-service/internal/registry/cache"
 	registrymigrate "github.com/chirino/memory-service/internal/registry/migrate"
 	registrystore "github.com/chirino/memory-service/internal/registry/store"
@@ -1136,7 +1137,7 @@ func (s *SQLiteStore) UnarchiveConversationIfNeeded(ctx context.Context, userID 
 // --- Memberships ---
 
 func (s *SQLiteStore) ListMemberships(ctx context.Context, userID string, conversationID string, afterCursor *string, limit int) ([]model.ConversationMembership, *string, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelReader)
+	groupID, _, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelReader)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1165,12 +1166,12 @@ func (s *SQLiteStore) ListMemberships(ctx context.Context, userID string, conver
 }
 
 func (s *SQLiteStore) ShareConversation(ctx context.Context, userID string, conversationID string, targetUserID string, accessLevel model.AccessLevel) (*model.ConversationMembership, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
 	if err != nil {
 		return nil, err
 	}
-	if accessLevel == model.AccessLevelOwner {
-		return nil, &registrystore.ValidationError{Field: "accessLevel", Message: "cannot share with owner access; use ownership transfer"}
+	if err := registrystore.CheckMembershipGrant(userID, targetUserID, caller, accessLevel); err != nil {
+		return nil, err
 	}
 
 	membership := model.ConversationMembership{
@@ -1190,70 +1191,28 @@ func (s *SQLiteStore) ShareConversation(ctx context.Context, userID string, conv
 }
 
 func (s *SQLiteStore) UpdateMembership(ctx context.Context, userID string, conversationID string, memberUserID string, accessLevel model.AccessLevel) (*model.ConversationMembership, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
 	if err != nil {
 		return nil, err
 	}
-	if accessLevel == model.AccessLevelOwner {
-		return nil, &registrystore.ValidationError{Field: "accessLevel", Message: "cannot set owner access; use ownership transfer"}
+	if err := registrystore.CheckMembershipGrant(userID, memberUserID, caller, accessLevel); err != nil {
+		return nil, err
 	}
 
 	db := s.writeDBFor(ctx, "sqlite store update membership")
-	result := db.Model(&model.ConversationMembership{}).
-		Where("conversation_group_id = ? AND user_id = ?", groupID, memberUserID).
-		Update("access_level", accessLevel)
-	if result.Error != nil {
-		return nil, fmt.Errorf("failed to update membership: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return nil, &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-
-	var m model.ConversationMembership
-	result = db.
-		Where("conversation_group_id = ? AND user_id = ?", groupID, memberUserID).
-		Limit(1).
-		Find(&m)
-	if result.Error != nil {
-		return nil, fmt.Errorf("failed to reload membership: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return nil, &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-	return &m, nil
+	return sqlmembership.Update(db, groupID, memberUserID, caller, accessLevel)
 }
 
 func (s *SQLiteStore) DeleteMembership(ctx context.Context, userID string, conversationID string, memberUserID string) error {
 	db := s.writeDBFor(ctx, "sqlite store delete membership")
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
 	if err != nil {
 		return err
 	}
-	// Cannot delete the owner
-	var m model.ConversationMembership
-	result := db.Where("conversation_group_id = ? AND user_id = ?", groupID, memberUserID).Limit(1).Find(&m)
-	if result.Error != nil {
-		return result.Error
+	if userID == memberUserID {
+		return &registrystore.ForbiddenError{}
 	}
-	if result.RowsAffected == 0 {
-		return &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-	if m.AccessLevel == model.AccessLevelOwner {
-		return &registrystore.ValidationError{Field: "userId", Message: "cannot remove the owner"}
-	}
-
-	// Java parity: removing the pending transfer recipient cancels the transfer.
-	if err := db.Where("conversation_group_id = ? AND to_user_id = ?", groupID, memberUserID).Delete(&model.OwnershipTransfer{}).Error; err != nil {
-		return err
-	}
-	result = db.Where("conversation_group_id = ? AND user_id = ?", groupID, memberUserID).Delete(&model.ConversationMembership{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-	return nil
+	return sqlmembership.Delete(db, groupID, memberUserID, caller)
 }
 
 func (s *SQLiteStore) GetGroupMemberUserIDs(ctx context.Context, conversationGroupID uuid.UUID) ([]string, error) {
@@ -4722,7 +4681,7 @@ func (s *SQLiteStore) CreateAttachment(ctx context.Context, userID string, conve
 	// conversationID is optional; when not provided, create an unlinked attachment
 	// owned by the uploader.
 	if conversationID != "" {
-		if _, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelWriter); err != nil {
+		if _, _, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelWriter); err != nil {
 			return nil, err
 		}
 	}
@@ -5080,13 +5039,18 @@ func (s *SQLiteStore) DeleteAttachment(ctx context.Context, userID string, conve
 	return nil
 }
 
-func (s *SQLiteStore) getGroupID(ctx context.Context, userID string, conversationID string, minLevel model.AccessLevel) (uuid.UUID, error) {
+func (s *SQLiteStore) getGroupAccess(ctx context.Context, userID string, conversationID string, minLevel model.AccessLevel) (uuid.UUID, model.AccessLevel, error) {
 	var conv model.Conversation
-	if err := s.dbFor(ctx).Where("id = ? AND archived_at IS NULL", conversationID).First(&conv).Error; err != nil {
-		return uuid.Nil, &registrystore.NotFoundError{Resource: "conversation", ID: string(conversationID)}
+	result := s.dbFor(ctx).Where("id = ? AND archived_at IS NULL", conversationID).Limit(1).Find(&conv)
+	if result.Error != nil {
+		return uuid.Nil, "", result.Error
 	}
-	if _, err := s.requireAccess(ctx, userID, conv.ConversationGroupID, minLevel); err != nil {
-		return uuid.Nil, err
+	if result.RowsAffected == 0 {
+		return uuid.Nil, "", &registrystore.NotFoundError{Resource: "conversation", ID: conversationID}
 	}
-	return conv.ConversationGroupID, nil
+	level, err := s.requireAccess(ctx, userID, conv.ConversationGroupID, minLevel)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	return conv.ConversationGroupID, level, nil
 }

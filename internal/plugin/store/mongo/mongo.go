@@ -954,19 +954,20 @@ func (s *MongoStore) requireAccess(ctx context.Context, userID string, groupID s
 	return doc.AccessLevel, nil
 }
 
-func (s *MongoStore) getGroupID(ctx context.Context, userID string, conversationID string, minLevel model.AccessLevel) (string, error) {
+func (s *MongoStore) getGroupAccess(ctx context.Context, userID string, conversationID string, minLevel model.AccessLevel) (string, model.AccessLevel, error) {
 	var doc convDoc
 	err := s.conversations().FindOne(ctx, bson.M{
 		"_id":         string(conversationID),
 		"archived_at": bson.M{"$exists": false},
 	}).Decode(&doc)
 	if err != nil {
-		return "", &registrystore.NotFoundError{Resource: "conversation", ID: string(conversationID)}
+		return "", "", &registrystore.NotFoundError{Resource: "conversation", ID: string(conversationID)}
 	}
-	if _, err := s.requireAccess(ctx, userID, doc.ConversationGroupID, minLevel); err != nil {
-		return "", err
+	level, err := s.requireAccess(ctx, userID, doc.ConversationGroupID, minLevel)
+	if err != nil {
+		return "", "", err
 	}
-	return doc.ConversationGroupID, nil
+	return doc.ConversationGroupID, level, nil
 }
 
 // resolveConversationID finds the primary (non-deleted) conversation ID for a group.
@@ -1981,7 +1982,7 @@ func (s *MongoStore) UnarchiveConversationIfNeeded(ctx context.Context, userID s
 // --- Memberships ---
 
 func (s *MongoStore) ListMemberships(ctx context.Context, userID string, conversationID string, afterCursor *string, limit int) ([]model.ConversationMembership, *string, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelReader)
+	groupID, _, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelReader)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2032,12 +2033,12 @@ func (s *MongoStore) ListMemberships(ctx context.Context, userID string, convers
 }
 
 func (s *MongoStore) ShareConversation(ctx context.Context, userID string, conversationID string, targetUserID string, accessLevel model.AccessLevel) (*model.ConversationMembership, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
 	if err != nil {
 		return nil, err
 	}
-	if accessLevel == model.AccessLevelOwner {
-		return nil, &registrystore.ValidationError{Field: "accessLevel", Message: "cannot share with owner access; use ownership transfer"}
+	if err := registrystore.CheckMembershipGrant(userID, targetUserID, caller, accessLevel); err != nil {
+		return nil, err
 	}
 
 	doc := memberDoc{
@@ -2062,67 +2063,77 @@ func (s *MongoStore) ShareConversation(ctx context.Context, userID string, conve
 }
 
 func (s *MongoStore) UpdateMembership(ctx context.Context, userID string, conversationID string, memberUserID string, accessLevel model.AccessLevel) (*model.ConversationMembership, error) {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
 	if err != nil {
 		return nil, err
 	}
-	if accessLevel == model.AccessLevelOwner {
-		return nil, &registrystore.ValidationError{Field: "accessLevel", Message: "cannot set owner access; use ownership transfer"}
+	if err := registrystore.CheckMembershipGrant(userID, memberUserID, caller, accessLevel); err != nil {
+		return nil, err
 	}
 
+	doc, err := s.membershipForChange(ctx, groupID, memberUserID, caller)
+	if err != nil {
+		return nil, err
+	}
 	result, err := s.memberships().UpdateOne(ctx,
-		bson.M{"conversation_group_id": groupID, "user_id": memberUserID},
+		bson.M{"conversation_group_id": groupID, "user_id": memberUserID, "access_level": doc.AccessLevel},
 		bson.M{"$set": bson.M{"access_level": accessLevel}},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update membership: %w", err)
 	}
 	if result.MatchedCount == 0 {
-		return nil, &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-
-	var doc memberDoc
-	if err := s.memberships().FindOne(ctx, bson.M{"conversation_group_id": groupID, "user_id": memberUserID}).Decode(&doc); err != nil {
-		return nil, err
+		return nil, &registrystore.ForbiddenError{}
 	}
 	return &model.ConversationMembership{
 		ConversationGroupID: strToUUID(doc.ConversationGroupID),
 		UserID:              doc.UserID,
-		AccessLevel:         doc.AccessLevel,
+		AccessLevel:         accessLevel,
 		CreatedAt:           doc.CreatedAt,
 	}, nil
 }
 
 func (s *MongoStore) DeleteMembership(ctx context.Context, userID string, conversationID string, memberUserID string) error {
-	groupID, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelManager)
+	groupID, caller, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelManager)
+	if err != nil {
+		return err
+	}
+	if userID == memberUserID {
+		return &registrystore.ForbiddenError{}
+	}
+
+	doc, err := s.membershipForChange(ctx, groupID, memberUserID, caller)
 	if err != nil {
 		return err
 	}
 
-	var doc memberDoc
-	err = s.memberships().FindOne(ctx, bson.M{
-		"conversation_group_id": groupID,
-		"user_id":               memberUserID,
-	}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
-	}
-	if err != nil {
-		return err
-	}
-	if doc.AccessLevel == model.AccessLevelOwner {
-		return &registrystore.ValidationError{Field: "userId", Message: "cannot remove the owner"}
-	}
-
-	result, err := s.memberships().DeleteOne(ctx, bson.M{"conversation_group_id": groupID, "user_id": memberUserID})
+	result, err := s.memberships().DeleteOne(ctx, bson.M{"conversation_group_id": groupID, "user_id": memberUserID, "access_level": doc.AccessLevel})
 	if err != nil {
 		return err
 	}
 	if result.DeletedCount == 0 {
-		return &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
+		return &registrystore.ForbiddenError{}
 	}
 	_, err = s.transfers().DeleteMany(ctx, bson.M{"conversation_group_id": groupID, "to_user_id": memberUserID})
 	return err
+}
+
+func (s *MongoStore) membershipForChange(ctx context.Context, groupID, memberUserID string, caller model.AccessLevel) (*memberDoc, error) {
+	var doc memberDoc
+	err := s.memberships().FindOne(ctx, bson.M{
+		"conversation_group_id": groupID,
+		"user_id":               memberUserID,
+	}).Decode(&doc)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, &registrystore.NotFoundError{Resource: "membership", ID: memberUserID}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := registrystore.CheckMembershipLevel(caller, doc.AccessLevel); err != nil {
+		return nil, err
+	}
+	return &doc, nil
 }
 
 func (s *MongoStore) GetGroupMemberUserIDs(ctx context.Context, conversationGroupID uuid.UUID) ([]string, error) {
@@ -4035,7 +4046,7 @@ func (s *MongoStore) AdminDeleteAttachment(ctx context.Context, attachmentID uui
 
 func (s *MongoStore) CreateAttachment(ctx context.Context, userID string, conversationID string, attachment model.Attachment) (*model.Attachment, error) {
 	if conversationID != "" {
-		if _, err := s.getGroupID(ctx, userID, conversationID, model.AccessLevelWriter); err != nil {
+		if _, _, err := s.getGroupAccess(ctx, userID, conversationID, model.AccessLevelWriter); err != nil {
 			return nil, err
 		}
 	}
