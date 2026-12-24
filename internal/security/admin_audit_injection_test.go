@@ -3,9 +3,12 @@ package security
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +21,34 @@ import (
 	"google.golang.org/grpc"
 )
 
-// forgedPrincipal tries to end the audit record and start a second one that looks like it
-// belongs to "administrator". The identity provider decides what a user or client ID contains,
-// so the audit log must treat it as untrusted.
-const forgedPrincipal = "x>\nINFO Admin audit <administrator"
+// forgedValues are caller-controlled strings that try to end the audit record and start a second
+// one that looks like it belongs to "administrator". The identity provider decides what a user or
+// client ID contains, so the audit log must treat it as untrusted. escaped is the exact value the
+// audit record must carry: bounded, with every control or non-printable character written as
+// \uXXXX, and everything else (log levels, "Admin audit", quotes, "=", ">", "<") left intact so
+// the principal stays identifiable.
+var forgedValues = []struct{ name, raw, escaped string }{
+	{
+		name:    "newline then forged record",
+		raw:     "x>\nINFO Admin audit <administrator",
+		escaped: `x>\u000aINFO Admin audit <administrator`,
+	},
+	{
+		name:    "CRLF then forged level and fields",
+		raw:     "a\r\nERRO Admin audit userID=root role=admin status=OK",
+		escaped: `a\u000d\u000aERRO Admin audit userID=root role=admin status=OK`,
+	},
+	{
+		name:    "formatter delimiters",
+		raw:     "a\" role=admin status=OK b=\"\nWARN Admin audit",
+		escaped: `a" role=admin status=OK b="\u000aWARN Admin audit`,
+	},
+	{
+		name:    "unicode line breaks and terminal escapes",
+		raw:     "a\u2028INFO Admin audit\u0085b\x1b[2K",
+		escaped: `a\u2028INFO Admin audit\u0085b\u001b[2K`,
+	},
+}
 
 // captureAuditLogWithFormat captures log output using the given formatter and restores the
 // default (text) formatter afterwards.
@@ -39,13 +66,45 @@ func captureAuditLogWithFormat(t *testing.T, formatter log.Formatter) *bytes.Buf
 	return &output
 }
 
-// requireOneAuditRecord asserts the output is exactly one physical log line that starts as an
-// "Admin audit" record, so no caller-controlled value could add or split a record.
-func requireOneAuditRecord(t *testing.T, output string) {
+// requireOneAuditRecord asserts the captured output holds exactly one "Admin audit" record, that
+// no caller-controlled value added or split a record, and that every field in want carries
+// exactly the expected (sanitized) value:
+//   - text: one physical line starting "INFO Admin audit", with key=value (or key="value") fields;
+//   - json: one line that json.Unmarshal accepts as a single object.
+func requireOneAuditRecord(t *testing.T, format, output string, want map[string]string) {
 	t.Helper()
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-	require.Len(t, lines, 1, "caller-controlled value must not add or split log lines:\n%s", output)
-	require.True(t, strings.Contains(lines[0], "Admin audit"), output)
+	require.True(t, strings.HasSuffix(output, "\n"), "record is not newline terminated: %q", output)
+	body := strings.TrimSuffix(output, "\n")
+	require.NotContains(t, body, "\n", "caller-controlled value must not add or split log lines:\n%s", output)
+	require.NotContains(t, body, "\r", "caller-controlled value must not carry a carriage return:\n%s", output)
+
+	switch format {
+	case "json":
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(body), &record), "JSON audit output must be one valid object: %q", output)
+		require.Equal(t, "info", record["level"])
+		require.Equal(t, "Admin audit", record["msg"])
+		for key, value := range want {
+			require.Equal(t, value, fmt.Sprint(record[key]), "JSON field %q in %s", key, body)
+		}
+	default:
+		require.True(t, strings.HasPrefix(body, "INFO Admin audit "), "not a single text audit record: %q", output)
+		for key, value := range want {
+			require.True(t, textRecordHasField(body, key, value), "text field %s=%s missing from %s", key, value, body)
+		}
+	}
+}
+
+// textRecordHasField reports whether the text record contains key=value, written either bare or
+// quoted (the formatter quotes values that contain spaces, quotes or other delimiters).
+func textRecordHasField(record, key, value string) bool {
+	padded := record + " "
+	for _, form := range []string{value, `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`} {
+		if strings.Contains(padded, " "+key+"="+form+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 var auditFormatters = []struct {
@@ -59,17 +118,31 @@ var auditFormatters = []struct {
 func TestGRPCAdminAuditNeutralisesForgedPrincipal(t *testing.T) {
 	for _, format := range auditFormatters {
 		t.Run(format.name, func(t *testing.T) {
-			for name, id := range map[string]*Identity{
-				"user ID":   {UserID: forgedPrincipal, ClientID: "ops-client", Roles: map[string]bool{}},
-				"client ID": {UserID: "auditor-user", ClientID: forgedPrincipal, Roles: map[string]bool{}},
-			} {
-				t.Run(name, func(t *testing.T) {
-					output := captureAuditLogWithFormat(t, format.formatter)
-					_, err := GRPCAdminAuditUnaryInterceptor()(auditCtx(t, id), &pb.AdminListConversationsRequest{},
-						&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/ListConversations"},
-						func(_ context.Context, _ any) (any, error) { return nil, nil })
-					require.NoError(t, err)
-					requireOneAuditRecord(t, output.String())
+			for _, forged := range forgedValues {
+				t.Run(forged.name, func(t *testing.T) {
+					for _, field := range []string{"userID", "clientID"} {
+						t.Run(field, func(t *testing.T) {
+							id := &Identity{UserID: "auditor-user", ClientID: "ops-client", Roles: map[string]bool{}}
+							want := map[string]string{
+								"userID": "auditor-user", "clientID": "ops-client",
+								"role": "none", "status": "OK",
+								"operation": "grpc /memory.v1.AdminConversationsService/ListConversations",
+							}
+							if field == "userID" {
+								id.UserID = forged.raw
+							} else {
+								id.ClientID = forged.raw
+							}
+							want[field] = forged.escaped
+
+							output := captureAuditLogWithFormat(t, format.formatter)
+							_, err := GRPCAdminAuditUnaryInterceptor()(auditCtx(t, id), &pb.AdminListConversationsRequest{},
+								&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/ListConversations"},
+								func(_ context.Context, _ any) (any, error) { return nil, nil })
+							require.NoError(t, err)
+							requireOneAuditRecord(t, format.name, output.String(), want)
+						})
+					}
 				})
 			}
 		})
@@ -77,32 +150,53 @@ func TestGRPCAdminAuditNeutralisesForgedPrincipal(t *testing.T) {
 }
 
 func TestGRPCAdminAuditNeutralisesForgedJustification(t *testing.T) {
-	output := captureAuditLogWithFormat(t, log.TextFormatter)
-	justification := "ticket\nINFO Admin audit <administrator"
-	_, err := GRPCAdminAuditUnaryInterceptor()(auditCtx(t, &Identity{UserID: "auditor-user", ClientID: "ops-client", Roles: map[string]bool{RoleAuditor: true}}),
-		&pb.AdminListConversationsRequest{Justification: &justification},
-		&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/ListConversations"},
-		func(_ context.Context, _ any) (any, error) { return nil, nil })
-	require.NoError(t, err)
-	requireOneAuditRecord(t, output.String())
+	for _, format := range auditFormatters {
+		t.Run(format.name, func(t *testing.T) {
+			for _, forged := range forgedValues {
+				t.Run(forged.name, func(t *testing.T) {
+					output := captureAuditLogWithFormat(t, format.formatter)
+					justification := forged.raw
+					_, err := GRPCAdminAuditUnaryInterceptor()(auditCtx(t, &Identity{UserID: "auditor-user", ClientID: "ops-client", Roles: map[string]bool{RoleAuditor: true}}),
+						&pb.AdminListConversationsRequest{Justification: &justification},
+						&grpc.UnaryServerInfo{FullMethod: "/memory.v1.AdminConversationsService/ListConversations"},
+						func(_ context.Context, _ any) (any, error) { return nil, nil })
+					require.NoError(t, err)
+					requireOneAuditRecord(t, format.name, output.String(), map[string]string{
+						"userID": "auditor-user", "clientID": "ops-client", "role": "auditor",
+						"justification": forged.escaped,
+					})
+				})
+			}
+		})
+	}
 }
 
 func TestRESTAdminAuditNeutralisesForgedPrincipalPathAndJustification(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, format := range auditFormatters {
 		t.Run(format.name, func(t *testing.T) {
-			output := captureAuditLogWithFormat(t, format.formatter)
-			router := gin.New()
-			router.Use(RequestIDMiddleware(), AdminAuditMiddleware(false))
-			router.GET("/v1/admin/conversations/:conversationId", func(c *gin.Context) {
-				setGinIdentity(c, &Identity{UserID: forgedPrincipal, ClientID: forgedPrincipal, Roles: map[string]bool{RoleAuditor: true}})
-				c.Status(http.StatusNoContent)
-			})
-			// %0A decodes to a newline in URL.Path and in the justification query value.
-			request := httptest.NewRequest(http.MethodGet,
-				"/v1/admin/conversations/a%0AINFO%20Admin%20audit%20%3Cadministrator?justification=t%0AINFO%20Admin%20audit%20%3Cadministrator", nil)
-			router.ServeHTTP(httptest.NewRecorder(), request)
-			requireOneAuditRecord(t, output.String())
+			for _, forged := range forgedValues {
+				t.Run(forged.name, func(t *testing.T) {
+					output := captureAuditLogWithFormat(t, format.formatter)
+					router := gin.New()
+					router.Use(RequestIDMiddleware(), AdminAuditMiddleware(false))
+					router.GET("/v1/admin/conversations/*target", func(c *gin.Context) {
+						setGinIdentity(c, &Identity{UserID: forged.raw, ClientID: forged.raw, Roles: map[string]bool{RoleAuditor: true}})
+						c.Status(http.StatusNoContent)
+					})
+					// The raw value is percent-encoded so it decodes back into URL.Path and the
+					// justification query value, newlines and delimiters included.
+					request := httptest.NewRequest(http.MethodGet,
+						"/v1/admin/conversations/"+url.PathEscape(forged.raw)+"?justification="+url.QueryEscape(forged.raw), nil)
+					router.ServeHTTP(httptest.NewRecorder(), request)
+					requireOneAuditRecord(t, format.name, output.String(), map[string]string{
+						"userID": forged.escaped, "clientID": forged.escaped, "role": "auditor",
+						"method": "GET", "status": "204",
+						"path":          "/v1/admin/conversations/" + forged.escaped,
+						"justification": forged.escaped,
+					})
+				})
+			}
 		})
 	}
 }

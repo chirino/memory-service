@@ -7239,7 +7239,7 @@ func checkpointLeaseToProto(lease *registrystore.ClientCheckpointLease) *pb.Admi
 	}
 }
 
-func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stream pb.EventStreamService_SubscribeEventsServer) error {
+func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stream pb.EventStreamService_SubscribeEventsServer) (err error) {
 	if s.EventBus == nil {
 		return status.Error(codes.Unavailable, "event bus not available")
 	}
@@ -7288,6 +7288,7 @@ func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stre
 	); err != nil {
 		return err
 	}
+	adminJustification := ""
 	if adminScope {
 		if !hasGRPCAdminEventAccess(stream.Context()) {
 			return status.Error(codes.PermissionDenied, "admin or auditor role required")
@@ -7299,13 +7300,7 @@ func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stre
 		if s.Config != nil && s.Config.RequireJustification && justification == "" {
 			return status.Error(codes.InvalidArgument, "admin justification required")
 		}
-		if justification != "" {
-			log.Info("Admin audit", append(security.AuditPrincipalFields(getUserID(stream.Context()), getClientID(stream.Context())),
-				"operation", "grpc /memory.v1.EventStreamService/SubscribeEvents",
-				"requestID", security.RequestIDFromContext(stream.Context()),
-				"justification", security.BoundAuditJustification(justification),
-			)...)
-		}
+		adminJustification = justification
 	}
 	if initialState == "current" {
 		if !adminScope {
@@ -7459,6 +7454,12 @@ func (s *EventStreamServer) SubscribeEvents(req *pb.SubscribeEventsRequest, stre
 		}
 	}
 	initialStatePending := initialState == "current"
+
+	if adminScope {
+		// Every pre-stream rejection is behind us, so this subscription will deliver global
+		// event data: audit it whether or not a justification was supplied.
+		defer security.BeginGRPCAdminStreamAudit(stream.Context(), "/memory.v1.EventStreamService/SubscribeEvents", adminJustification)(&err)
+	}
 
 	canRecoverSlowConsumer := func() bool {
 		if s.Config == nil || !s.Config.OutboxEnabled || outbox == nil || lastCursor == "" {

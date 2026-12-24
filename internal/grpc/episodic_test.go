@@ -3,6 +3,7 @@ package grpc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -646,33 +647,78 @@ func TestAdminMemoryKindAuditBoundsJustification(t *testing.T) {
 	require.Less(t, len(text), 2000)
 }
 
-// The user ID comes from the identity provider. A newline in it must not let the principal
-// add a second, forged "Admin audit" line to the text log.
+// The user ID and justification come from the identity provider and the caller. A newline in
+// either must not let it add or split an "Admin audit" record, in either formatter, and the
+// sanitized principal must still be identifiable in the one record.
 func TestAdminMemoryKindAuditNeutralisesForgedUserID(t *testing.T) {
-	var output bytes.Buffer
-	log.SetOutput(&output)
-	log.SetReportTimestamp(false)
-	t.Cleanup(func() {
-		log.SetOutput(os.Stderr)
-		log.SetReportTimestamp(true)
-	})
-
 	forged := "x>\nINFO Admin audit <administrator"
-	cfg := config.DefaultConfig()
-	cfg.Mode = config.ModeTesting
-	cfg.LocalUserID = forged
-	cfg.UnixSocketAuth = "local"
-	cfg.AdminUsers = forged
-	resolver, err := security.NewTokenResolver(&cfg)
-	require.NoError(t, err)
-	server := &AdminMemoryKindServer{Config: &cfg}
-	interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
-	_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
-		return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", "ticket\nINFO Admin audit <administrator")
-	})
-	require.NoError(t, err)
+	for name, formatter := range map[string]log.Formatter{"text": log.TextFormatter, "json": log.JSONFormatter} {
+		t.Run(name, func(t *testing.T) {
+			output := captureEventAuditLog(t, formatter)
 
-	lines := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
-	require.Len(t, lines, 1, "caller-controlled values must not add or split log lines:\n%s", output.String())
-	require.Contains(t, lines[0], `userID="x>\u000aINFO Admin audit <administrator"`)
+			cfg := config.DefaultConfig()
+			cfg.Mode = config.ModeTesting
+			cfg.LocalUserID = forged
+			cfg.UnixSocketAuth = "local"
+			cfg.AdminUsers = forged
+			resolver, err := security.NewTokenResolver(&cfg)
+			require.NoError(t, err)
+			server := &AdminMemoryKindServer{Config: &cfg}
+			interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
+			_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+				return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", "ticket\r\nINFO Admin audit <administrator")
+			})
+			require.NoError(t, err)
+
+			lines := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
+			require.Len(t, lines, 1, "caller-controlled values must not add or split log lines:\n%s", output.String())
+			require.NotContains(t, lines[0], "\r")
+			if name == "text" {
+				require.True(t, strings.HasPrefix(lines[0], "INFO Admin audit "), lines[0])
+				require.Contains(t, lines[0], `userID="x>\u000aINFO Admin audit <administrator"`)
+				require.Contains(t, lines[0], `justification="ticket\u000d\u000aINFO Admin audit <administrator"`)
+			} else {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
+				require.Equal(t, "Admin audit", record["msg"])
+				require.Equal(t, `x>\u000aINFO Admin audit <administrator`, record["userID"])
+				require.Equal(t, `ticket\u000d\u000aINFO Admin audit <administrator`, record["justification"])
+			}
+		})
+	}
+}
+
+// The memory-kind service writes its audit record only after the role and justification checks
+// and before the OIDC scope check, so it is an attempt record: it has no status or target, and
+// calls that are rejected earlier leave no "Admin audit" record at all. The canonical operation
+// event is where those outcomes are traceable. This pins the behavior the docs describe.
+func TestAdminMemoryKindRejectedCallsWriteNoAuditRecord(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      func(*config.Config)
+		wantCode codes.Code
+	}{
+		{name: "not an admin", cfg: func(c *config.Config) { c.AdminUsers = "someone-else" }, wantCode: codes.PermissionDenied},
+		{name: "auditor is not enough", cfg: func(c *config.Config) { c.AuditorUsers = "alice" }, wantCode: codes.PermissionDenied},
+		{name: "justification required", cfg: func(c *config.Config) { c.AdminUsers = "alice"; c.RequireJustification = true }, wantCode: codes.InvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := captureEventAuditLog(t, log.TextFormatter)
+			cfg := config.DefaultConfig()
+			cfg.Mode = config.ModeTesting
+			cfg.LocalUserID = "alice"
+			cfg.UnixSocketAuth = "local"
+			tt.cfg(&cfg)
+			resolver, err := security.NewTokenResolver(&cfg)
+			require.NoError(t, err)
+			server := &AdminMemoryKindServer{Config: &cfg}
+			interceptor := security.GRPCUnaryInterceptorWithRateLimiter(resolver, nil)
+			_, err = interceptor(context.Background(), &emptypb.Empty{}, &gogrpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+				return nil, server.requireAdmin(ctx, "ListMemoryKindVersions", "")
+			})
+			require.Equal(t, tt.wantCode, status.Code(err))
+			require.Empty(t, auditRecords(output.String()))
+		})
+	}
 }

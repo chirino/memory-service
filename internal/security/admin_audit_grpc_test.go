@@ -153,15 +153,57 @@ func TestGRPCAdminAuditSkipsNonInspectionAndSelfAuditedServices(t *testing.T) {
 	}
 }
 
+// adminServicesNotAuditedByInterceptor are the Admin* services the unary interceptor deliberately
+// skips. A service must be in exactly one of this map and auditedAdminGRPCServices, so adding an
+// Admin* service to the proto fails TestGRPCAdminAuditCoversAllInspectionMethods until its audit
+// behavior is decided.
+var adminServicesNotAuditedByInterceptor = map[string]string{
+	"AdminMemoryKindService": "writes its own Admin audit record in requireAdmin (attempt record, before the OIDC scope check)",
+	"AdminCheckpointService": "processor machinery called on every batch, not operator inspection",
+}
+
+// Every method of every audited Admin* service is covered, derived from the compiled proto
+// descriptors rather than a hand-maintained method list.
 func TestGRPCAdminAuditCoversAllInspectionMethods(t *testing.T) {
-	for _, method := range []string{
-		"/memory.v1.AdminConversationsService/ListConversations",
-		"/memory.v1.AdminEntriesService/ListEntries",
-		"/memory.v1.AdminEntriesService/GetEntry",
-		"/memory.v1.AdminMemoriesService/GetMemory",
-	} {
-		require.True(t, isAuditedAdminGRPCMethod(method), method)
+	services := pb.File_memory_v1_memory_service_proto.Services()
+	seen := map[string]bool{}
+	audited := 0
+	for i := 0; i < services.Len(); i++ {
+		service := services.Get(i)
+		name := string(service.Name())
+		if !strings.HasPrefix(name, "Admin") {
+			continue
+		}
+		seen[name] = true
+		prefix := "/" + string(service.FullName()) + "/"
+		isAudited := false
+		for _, auditedPrefix := range auditedAdminGRPCServices {
+			isAudited = isAudited || auditedPrefix == prefix
+		}
+		reason, excluded := adminServicesNotAuditedByInterceptor[name]
+		require.NotEqual(t, isAudited, excluded, "%s must be either audited by the interceptor or listed with a reason in adminServicesNotAuditedByInterceptor", name)
+
+		for j := 0; j < service.Methods().Len(); j++ {
+			method := service.Methods().Get(j)
+			fullMethod := prefix + string(method.Name())
+			if excluded {
+				require.False(t, isAuditedAdminGRPCMethod(fullMethod), "%s is excluded (%s) but the interceptor audits it too", fullMethod, reason)
+				continue
+			}
+			audited++
+			require.True(t, isAuditedAdminGRPCMethod(fullMethod), fullMethod)
+			// The interceptor is unary-only; a streaming method would silently bypass it.
+			require.False(t, method.IsStreamingClient() || method.IsStreamingServer(), "%s is streaming and cannot be audited by the unary interceptor", fullMethod)
+		}
 	}
+	require.Positive(t, audited)
+	for name := range adminServicesNotAuditedByInterceptor {
+		require.True(t, seen[name], "stale exclusion %s: no such service in the proto", name)
+	}
+	for _, prefix := range auditedAdminGRPCServices {
+		require.True(t, seen[strings.TrimSuffix(strings.TrimPrefix(prefix, "/memory.v1."), "/")], "audited prefix %s matches no service", prefix)
+	}
+	require.False(t, isAuditedAdminGRPCMethod("/memory.v1.ConversationsService/GetConversation"), "non-admin services are not audited")
 }
 
 func TestGRPCAdminAuditRecordsEntryAndMemoryTargets(t *testing.T) {

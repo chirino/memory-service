@@ -34,6 +34,22 @@ Feature: Admin membership snapshots and filtering over gRPC
 
   Scenario: A full membership subscription cannot use conversation IDs
     Then the admin gRPC event stream with query "kinds=membership&detail=full&conversation_ids=${conversationId}" should fail with "INVALID_ARGUMENT"
+    And no admin audit record should contain all of:
+    """
+    userID=alice
+    action=event_stream_open
+    """
+
+  Scenario: An admin gRPC event subscription is audited without a justification
+    Given "alice" is connected to the admin gRPC event stream with query "kinds=membership&detail=full&initial_state=current&justification="
+    Then "alice" should receive a gRPC event with kind "membership" and event "snapshot" where data "userId" is "alice"
+    And an admin audit record should contain all of:
+    """
+    userID=alice
+    action=event_stream_open
+    operation="grpc /memory.v1.EventStreamService/SubscribeEvents"
+    justification=""
+    """
 
   Scenario: Omitted kinds and conversation IDs exclude memberships from every phase
     Given "alice" is connected to the admin gRPC event stream with query "detail=full&initial_state=current&conversation_ids=${conversationId}"

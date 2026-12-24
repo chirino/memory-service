@@ -189,17 +189,22 @@ func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 
 		// OperationRecoveryMiddleware runs before this middleware, so a handler panic would skip
 		// the record below. Record the attempt before re-panicking so recovery still handles it.
+		handlerReturned := false
 		defer func() {
+			if handlerReturned {
+				return // a failure writing the record below is not a handler panic
+			}
 			if recovered := recover(); recovered != nil {
 				code := http.StatusInternalServerError
 				if operationevent.IsConnectionAbortPanic(recovered) {
 					code = c.Writer.Status() // recovery treats this as a client disconnect, not a failure
 				}
-				logRESTAdminAudit(c, justification, code)
+				recordAdminAuditBestEffort(func() { logRESTAdminAudit(c, justification, code) })
 				panic(recovered)
 			}
 		}()
 		c.Next()
+		handlerReturned = true
 		logRESTAdminAudit(c, justification, c.Writer.Status())
 	}
 }

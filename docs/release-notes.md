@@ -9,6 +9,7 @@
 - **The `caller` field is renamed `userID`** on every `Admin audit` entry. `caller` is a reserved key of the logging library, which writes it as `<value>` without escaping, so a user ID containing a newline could forge a second log line in the text format. Update log parsers, dashboards, and alerts that match `caller` or the `<user>` form. `userID`, `clientID`, `path`, and `justification` are now bounded and escape control characters as `\uXXXX`, so a value can no longer end a record or start another one.
 - REST, memory-kind, and admin event-stream entries gain a `clientID` field (the authenticated client). On REST entries it follows `userID`. Parsers that match fields by position instead of by key must be updated.
 - The gRPC admin inspection services (`AdminConversationsService`, `AdminEntriesService`, `AdminMemoriesService`) now write an `Admin audit` entry per call, including denied calls (`role=none`). Dashboards or alerts that count `Admin audit` lines will see more of them.
+- gRPC `SubscribeEvents` with admin scope now writes an `event_stream_open` entry on every accepted subscription (previously only when a justification was supplied) and an `event_stream_close` entry with the final `status` when the stream ends. Rejected subscriptions write no entry.
 - REST admin requests rejected with `400` because `--admin-require-justification` is set are now recorded.
 - Admin requests whose handler panics are now recorded (status `500` on REST, `Internal` on gRPC). The response and the operation event are unchanged.
 
