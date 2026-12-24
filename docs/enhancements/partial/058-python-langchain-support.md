@@ -75,7 +75,7 @@ Python is the dominant language for AI/ML development. Without Python support, t
 | `BaseStore` implementation centers on `batch()` / `abatch()` | Confirmed | Higher-level store methods delegate to batch operations. |
 | Memory-service search endpoint is `/v1/search` | **Incorrect** | Current contract is `/v1/conversations/search`. |
 | gRPC `RecordRequest` field name is `conversationId` | **Incorrect** | Proto field is `conversation_id` (snake_case in Python stubs). |
-| LangGraph 1.x supports Python < 3.10 | **Incorrect** | LangGraph 1.x requires Python `>=3.10`; interpreter pinning is required. |
+| LangGraph 1.x supports Python < 3.10 | **Incorrect** | LangGraph 1.3 and later require Python `>=3.11`; interpreter pinning is required. |
 
 ## Design
 
@@ -88,7 +88,7 @@ Because this is the first Python surface in this repo, standardize on one workfl
 
 #### Recommended setup (2026)
 
-1. Pin interpreter with `.python-version` (`3.11.x` recommended; minimum `3.10` because current LangGraph 1.x requires `>=3.10`).
+1. Pin interpreter with `.python-version` (`3.11.x` recommended; minimum `3.11` because current LangGraph 1.x requires `>=3.11`).
 2. Use `pyproject.toml` + `uv.lock` for each Python package.
 3. Use `uv sync --frozen` in CI to guarantee reproducible installs from lock.
 4. Use dependency groups (`dev`, `test`, `docs`) to keep runtime installs minimal.

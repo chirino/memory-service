@@ -2,7 +2,7 @@
 name = "langgraph-doc-checkpoint-30-memories"
 version = "0.1.0"
 description = "Memory Service LangGraph docs checkpoint app"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115.0,<1.0.0",
   "langgraph>=1.0.0,<2.0.0",
