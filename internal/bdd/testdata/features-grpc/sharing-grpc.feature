@@ -159,6 +159,73 @@ Feature: Conversation Sharing gRPC API
     """
     Then the gRPC response should have status "PERMISSION_DENIED"
 
+  Scenario Outline: Reject unauthorized membership updates by <caller> for <target> via gRPC
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "dave" with access level "reader"
+    And the response status should be 201
+    And I am authenticated as user "<caller>"
+    When I send gRPC request "ConversationMembershipsService/UpdateMembership" with body:
+    """
+    conversation_id: "${conversationId}"
+    member_user_id: "<target>"
+    access_level: <level>
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    When I list memberships for the conversation
+    Then the response should contain a membership for user "alice" with access level "owner"
+    And the response should contain a membership for user "bob" with access level "manager"
+    And the response should contain a membership for user "erin" with access level "manager"
+    And the response should contain a membership for user "dave" with access level "reader"
+
+    Examples:
+      | caller | target | level   |
+      | bob    | alice  | READER  |
+      | bob    | erin   | WRITER  |
+      | bob    | bob    | READER  |
+      | alice  | alice  | WRITER  |
+      | bob    | dave   | MANAGER |
+
+  Scenario Outline: Reject unauthorized membership removal by <caller> for <target> via gRPC
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    And I am authenticated as user "<caller>"
+    When I send gRPC request "ConversationMembershipsService/DeleteMembership" with body:
+    """
+    conversation_id: "${conversationId}"
+    member_user_id: "<target>"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    When I list memberships for the conversation
+    Then the response should contain a membership for user "alice" with access level "owner"
+    And the response should contain a membership for user "bob" with access level "manager"
+    And the response should contain a membership for user "erin" with access level "manager"
+
+    Examples:
+      | caller | target |
+      | bob    | alice  |
+      | bob    | erin   |
+      | bob    | bob    |
+      | alice  | alice  |
+
+  Scenario: Managers cannot share a conversation with a new manager via gRPC
+    Given the conversation is shared with user "bob" with access level "manager"
+    And the response status should be 201
+    And I am authenticated as user "bob"
+    When I send gRPC request "ConversationMembershipsService/ShareConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    user_id: "erin"
+    access_level: MANAGER
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    When I list memberships for the conversation
+    Then the response should not contain a membership for user "erin"
+
   Scenario: Membership response contains conversation_id instead of conversation_group_id via gRPC
     When I send gRPC request "ConversationMembershipsService/ShareConversation" with body:
     """

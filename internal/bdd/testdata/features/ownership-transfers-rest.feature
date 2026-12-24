@@ -273,6 +273,26 @@ Feature: Ownership Transfers REST API
 
   # ===== Member Removal Cancels Transfer =====
 
+  Scenario: A manager cannot cancel a transfer by removing another manager
+    Given the conversation is shared with user "erin" with access level "manager"
+    And the response status should be 201
+    When I call POST "/v1/ownership-transfers" with body:
+    """
+    {"conversationId": "${conversationId}", "newOwnerUserId": "bob"}
+    """
+    Then the response status should be 201
+    And set "transferId" to "${response.body.id}"
+    Given I am authenticated as user "erin"
+    When I call DELETE "/v1/conversations/${conversationId}/memberships/bob"
+    Then the response status should be 403
+    And the response should contain error code "forbidden"
+    Given I am authenticated as user "bob"
+    When I call POST "/v1/ownership-transfers/${transferId}/accept"
+    Then the response status should be 204
+    When I list memberships for the conversation
+    Then the response should contain a membership for user "bob" with access level "owner"
+    And the response should contain a membership for user "alice" with access level "manager"
+
   Scenario: Removing transfer recipient deletes pending transfer
     When I call POST "/v1/ownership-transfers" with body:
     """
