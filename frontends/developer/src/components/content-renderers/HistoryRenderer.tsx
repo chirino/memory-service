@@ -13,7 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Streamdown } from "streamdown";
+import { Markdown } from "@/components/markdown";
 import { getAuthHeaders } from "@/api/client";
 import { isInlineImageContentType, safeAttachmentUrl } from "@/lib/attachment-urls";
 import { cn } from "@/lib/utils";
@@ -409,7 +409,7 @@ function MessageBubble({ message }: { message: Message }) {
           </div>
         ) : message.text ? (
           <div className="prose prose-sm max-w-none text-sm">
-            <Streamdown>{message.text}</Streamdown>
+            <Markdown>{message.text}</Markdown>
           </div>
         ) : null}
       </div>
@@ -555,7 +555,7 @@ function RichEventRenderer({ events }: { events: ChatEvent[] }) {
 function EventBlock({ group }: { group: EventGroup }) {
   switch (group.type) {
     case "text":
-      return <Streamdown>{group.content}</Streamdown>;
+      return <Markdown>{group.content}</Markdown>;
     case "thinking":
       return <ThinkingSection content={group.content} />;
     case "tool-pending":
@@ -588,7 +588,7 @@ function ThinkingSection({ content }: { content: string }) {
       {isExpanded && (
         <div className="border-t border-border px-3 py-2">
           <div className="whitespace-pre-wrap text-sm italic text-muted-foreground">
-            <Streamdown>{content}</Streamdown>
+            <Markdown>{content}</Markdown>
           </div>
         </div>
       )}

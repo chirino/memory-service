@@ -22,18 +22,6 @@
       "reviewAfter": "when developer frontend is migrated to lucide-react 1.x"
     },
     {
-      "ecosystem": "npm",
-      "name": "streamdown",
-      "pinnedVersion": "1.6.11",
-      "location": "frontends/developer/package.json, frontends/chat-frontend/package.json",
-      "class": "user-defined",
-      "reason": "Streamdown 2.x requires an API compatibility review in both frontends before migration.",
-      "introducedBy": "dependency-update",
-      "introducedAt": "2026-09-25",
-      "reviewAfter": "when frontends are migrated to Streamdown 2.x",
-      "verification": "npm run build && npm run lint in frontends/developer"
-    },
-    {
       "ecosystem": "pypi",
       "name": "protobuf",
       "pinnedVersion": "6.x (constrained by <7.0.0)",
