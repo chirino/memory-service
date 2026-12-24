@@ -177,6 +177,8 @@ message CreateConversationRequest {
   // Optional client-supplied conversation ID. When provided, the server
   // creates the conversation with this ID instead of generating one.
   optional string id = 4;
+  // Parent conversation to fork from. Requires writer access or higher on the
+  // parent; otherwise the call fails with PERMISSION_DENIED.
   optional string forked_at_conversation_id = 5;
   optional bytes forked_at_entry_id = 6; // UUID as 16-byte big-endian
 }
@@ -306,7 +308,8 @@ message CreateEntryRequest {
   // forked_at_entry_id to fork at a specific point. Valid fork anchors are
   // history entries and same-client-visible journal entries; context entries
   // are invalid anchors. When unset, all source entries are excluded and the
-  // new entry becomes the first entry in the fork.
+  // new entry becomes the first entry in the fork. Requires writer access or
+  // higher on forked_at_conversation_id.
   optional string forked_at_conversation_id = 7;
   optional bytes forked_at_entry_id = 8;          // UUID as 16-byte big-endian
   optional string agent_id = 9;
@@ -1295,7 +1298,8 @@ service ConversationsService {
   // The complete equivalence rule: all of title, metadata, agent_id,
   // forked_at_conversation_id, forked_at_entry_id must match, and the
   // authenticated user identity and client identity (derived from the
-  // authentication token) must also match.
+  // authentication token) must also match. A fork belongs to the owner of its
+  // fork tree, so for forks any user with writer access to the tree matches.
   rpc CreateConversation(CreateConversationRequest) returns (Conversation);
   rpc GetConversation(GetConversationRequest) returns (Conversation);
   rpc UpdateConversation(UpdateConversationRequest) returns (Conversation);

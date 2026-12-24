@@ -121,7 +121,7 @@ type CreateConversationResult struct {
 // ConversationsMatch compares all semantically significant creation fields.
 // Server-assigned fields (createdAt, updatedAt, conversationGroupID) are excluded.
 // Identity fields (expectedOwnerUserID, clientID) come from the resolved creation request.
-// Started-by conversations inherit expectedOwnerUserID from their parent.
+// Forks and started-by conversations inherit expectedOwnerUserID from their parent.
 // The existingDecryptedTitle parameter should be the decrypted title from existing.Title.
 func ConversationsMatch(existing *model.Conversation,
 	expectedOwnerUserID, clientID, title string,

@@ -719,8 +719,10 @@ type Conversation struct {
 	LastMessagePreview *string `json:"lastMessagePreview,omitempty"`
 
 	// Metadata Arbitrary key-value metadata stored on the conversation.
-	Metadata    *map[string]any `json:"metadata,omitempty"`
-	OwnerUserId *string         `json:"ownerUserId,omitempty"`
+	Metadata *map[string]any `json:"metadata,omitempty"`
+
+	// OwnerUserId User who owns the conversation. A new fork gets the owner of its fork tree, not the user who created the fork.
+	OwnerUserId *string `json:"ownerUserId,omitempty"`
 
 	// StartedByConversationId Parent conversation that started this logical conversation tree. Fork branches inherit this value.
 	StartedByConversationId *string `json:"startedByConversationId,omitempty"`
@@ -806,8 +808,10 @@ type ConversationSummary struct {
 	LastMessagePreview *string `json:"lastMessagePreview,omitempty"`
 
 	// Metadata Arbitrary key-value metadata stored on the conversation.
-	Metadata    *map[string]any `json:"metadata,omitempty"`
-	OwnerUserId *string         `json:"ownerUserId,omitempty"`
+	Metadata *map[string]any `json:"metadata,omitempty"`
+
+	// OwnerUserId User who owns the conversation. A new fork gets the owner of its fork tree, not the user who created the fork.
+	OwnerUserId *string `json:"ownerUserId,omitempty"`
 
 	// StartedByConversationId Parent conversation that started this logical conversation tree. Fork branches inherit this value.
 	StartedByConversationId *string `json:"startedByConversationId,omitempty"`
@@ -823,7 +827,7 @@ type CreateConversationRequest struct {
 	// AgentId Optional logical agent associated with this conversation.
 	AgentId *string `json:"agentId,omitempty"`
 
-	// ForkedAtConversationId ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation accessible to the authenticated user.
+	// ForkedAtConversationId ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation on which the authenticated user has writer access or higher; otherwise the request is refused with 403 and no conversation is created.
 	ForkedAtConversationId *string `json:"forkedAtConversationId,omitempty"`
 
 	// ForkedAtEntryId First parent entry excluded by this fork. When provided, the fork inherits all parent entries before this entry; this entry and any after it are excluded. Valid anchors are history and journal entries visible to the authenticated client; context entries cannot be fork anchors. Omit (or set to null) for a blank-slate fork that inherits no parent entries.
@@ -875,7 +879,7 @@ type CreateEntryRequest struct {
 	// ConversationPatch Optional inline conversation patch applied atomically with the entry on every supported datastore. Supports `title`, `metadata` merge-patch (keys present are set, keys absent are left unchanged, keys explicitly set to `null` are removed), and `archived`. Setting `archived: false` allows the append on an archived conversation and unarchives it as part of the append; setting `archived: true` archives it after. Plain appends without this field are blocked on archived conversations — use `archived: false` here (or `PATCH /v1/conversations/{id}`) to unarchive first. Requires writer or higher access on the conversation (owner access for archive/unarchive). For batch requests (`entries[]`), this field is at the top level and applies once to the conversation, not per-entry.
 	ConversationPatch *UpdateConversationRequest `json:"conversationPatch,omitempty"`
 
-	// ForkedAtConversationId If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Ignored when the conversation already exists.
+	// ForkedAtConversationId If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Requires writer access or higher on this conversation. Ignored when the conversation already exists.
 	ForkedAtConversationId *string `json:"forkedAtConversationId,omitempty"`
 
 	// ForkedAtEntryId Entry ID marking the fork point. Entries before this point are inherited; entries at and after this point are excluded. Valid fork anchors are history entries and journal entries visible to the same authenticated client; context entries cannot be fork anchors. Optional; when unset, all entries are excluded. New messages added will show up as the first message of the fork.
@@ -2176,7 +2180,8 @@ type ClientInterface interface {
 
 	// CreateConversationWithBody Create a conversation
 	//
-	// Creates a new conversation owned by the current user.
+	// Creates a new conversation owned by the current user. A fork is owned by
+	// the owner of the fork tree it joins.
 	//
 	// **Idempotency**: When a conversation ID is provided in the request, this
 	// operation is idempotent. If the exact same conversation already exists,
@@ -2188,7 +2193,8 @@ type ClientInterface interface {
 	// The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 	// `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 	// authenticated user identity and client identity (derived from the
-	// authentication token) must also match.
+	// authentication token) must also match. A fork belongs to the owner of its
+	// fork tree, so for forks any user with writer access to the tree matches.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2197,7 +2203,8 @@ type ClientInterface interface {
 
 	// CreateConversation Create a conversation
 	//
-	// Creates a new conversation owned by the current user.
+	// Creates a new conversation owned by the current user. A fork is owned by
+	// the owner of the fork tree it joins.
 	//
 	// **Idempotency**: When a conversation ID is provided in the request, this
 	// operation is idempotent. If the exact same conversation already exists,
@@ -2209,7 +2216,8 @@ type ClientInterface interface {
 	// The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 	// `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 	// authenticated user identity and client identity (derived from the
-	// authentication token) must also match.
+	// authentication token) must also match. A fork belongs to the owner of its
+	// fork tree, so for forks any user with writer access to the tree matches.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3100,7 +3108,8 @@ func (c *Client) ListConversations(ctx context.Context, params *ListConversation
 
 // CreateConversationWithBody Create a conversation
 //
-// Creates a new conversation owned by the current user.
+// Creates a new conversation owned by the current user. A fork is owned by
+// the owner of the fork tree it joins.
 //
 // **Idempotency**: When a conversation ID is provided in the request, this
 // operation is idempotent. If the exact same conversation already exists,
@@ -3112,7 +3121,8 @@ func (c *Client) ListConversations(ctx context.Context, params *ListConversation
 // The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 // `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 // authenticated user identity and client identity (derived from the
-// authentication token) must also match.
+// authentication token) must also match. A fork belongs to the owner of its
+// fork tree, so for forks any user with writer access to the tree matches.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3131,7 +3141,8 @@ func (c *Client) CreateConversationWithBody(ctx context.Context, contentType str
 
 // CreateConversation Create a conversation
 //
-// Creates a new conversation owned by the current user.
+// Creates a new conversation owned by the current user. A fork is owned by
+// the owner of the fork tree it joins.
 //
 // **Idempotency**: When a conversation ID is provided in the request, this
 // operation is idempotent. If the exact same conversation already exists,
@@ -3143,7 +3154,8 @@ func (c *Client) CreateConversationWithBody(ctx context.Context, contentType str
 // The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 // `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 // authenticated user identity and client identity (derived from the
-// authentication token) must also match.
+// authentication token) must also match. A fork belongs to the owner of its
+// fork tree, so for forks any user with writer access to the tree matches.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6712,7 +6724,8 @@ type ClientWithResponsesInterface interface {
 
 	// CreateConversationWithBodyWithResponse Create a conversation
 	//
-	// Creates a new conversation owned by the current user.
+	// Creates a new conversation owned by the current user. A fork is owned by
+	// the owner of the fork tree it joins.
 	//
 	// **Idempotency**: When a conversation ID is provided in the request, this
 	// operation is idempotent. If the exact same conversation already exists,
@@ -6724,7 +6737,8 @@ type ClientWithResponsesInterface interface {
 	// The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 	// `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 	// authenticated user identity and client identity (derived from the
-	// authentication token) must also match.
+	// authentication token) must also match. A fork belongs to the owner of its
+	// fork tree, so for forks any user with writer access to the tree matches.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6733,7 +6747,8 @@ type ClientWithResponsesInterface interface {
 
 	// CreateConversationWithResponse Create a conversation
 	//
-	// Creates a new conversation owned by the current user.
+	// Creates a new conversation owned by the current user. A fork is owned by
+	// the owner of the fork tree it joins.
 	//
 	// **Idempotency**: When a conversation ID is provided in the request, this
 	// operation is idempotent. If the exact same conversation already exists,
@@ -6745,7 +6760,8 @@ type ClientWithResponsesInterface interface {
 	// The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 	// `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 	// authenticated user identity and client identity (derived from the
-	// authentication token) must also match.
+	// authentication token) must also match. A fork belongs to the owner of its
+	// fork tree, so for forks any user with writer access to the tree matches.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9775,7 +9791,8 @@ func (c *ClientWithResponses) ListConversationsWithResponse(ctx context.Context,
 
 // CreateConversationWithBodyWithResponse Create a conversation
 //
-// Creates a new conversation owned by the current user.
+// Creates a new conversation owned by the current user. A fork is owned by
+// the owner of the fork tree it joins.
 //
 // **Idempotency**: When a conversation ID is provided in the request, this
 // operation is idempotent. If the exact same conversation already exists,
@@ -9787,7 +9804,8 @@ func (c *ClientWithResponses) ListConversationsWithResponse(ctx context.Context,
 // The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 // `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 // authenticated user identity and client identity (derived from the
-// authentication token) must also match.
+// authentication token) must also match. A fork belongs to the owner of its
+// fork tree, so for forks any user with writer access to the tree matches.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9802,7 +9820,8 @@ func (c *ClientWithResponses) CreateConversationWithBodyWithResponse(ctx context
 
 // CreateConversationWithResponse Create a conversation
 //
-// Creates a new conversation owned by the current user.
+// Creates a new conversation owned by the current user. A fork is owned by
+// the owner of the fork tree it joins.
 //
 // **Idempotency**: When a conversation ID is provided in the request, this
 // operation is idempotent. If the exact same conversation already exists,
@@ -9814,7 +9833,8 @@ func (c *ClientWithResponses) CreateConversationWithBodyWithResponse(ctx context
 // The complete equivalence rule: all of `title`, `metadata`, `agentId`,
 // `forkedAtConversationId`, `forkedAtEntryId` must match, and the
 // authenticated user identity and client identity (derived from the
-// authentication token) must also match.
+// authentication token) must also match. A fork belongs to the owner of its
+// fork tree, so for forks any user with writer access to the tree matches.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

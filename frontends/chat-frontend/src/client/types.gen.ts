@@ -128,6 +128,9 @@ export type ConversationSummary = ConversationInput & {
    * Unique identifier for the conversation.
    */
   readonly id?: string;
+  /**
+   * User who owns the conversation. A new fork gets the owner of its fork tree, not the user who created the fork.
+   */
   readonly ownerUserId?: string;
   readonly createdAt?: string;
   readonly updatedAt?: string;
@@ -201,7 +204,7 @@ export type CreateConversationRequest = ConversationInput & {
    */
   id?: string;
   /**
-   * ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation accessible to the authenticated user.
+   * ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation on which the authenticated user has writer access or higher; otherwise the request is refused with 403 and no conversation is created.
    */
   forkedAtConversationId?: string;
   /**
@@ -742,7 +745,7 @@ export type CreateEntryRequest = {
    */
   indexedContent?: string;
   /**
-   * If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Ignored when the conversation already exists.
+   * If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Requires writer access or higher on this conversation. Ignored when the conversation already exists.
    */
   forkedAtConversationId?: string;
   /**

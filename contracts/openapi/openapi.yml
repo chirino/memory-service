@@ -201,7 +201,8 @@ paths:
       tags: [Conversations]
       summary: Create a conversation
       description: |-
-        Creates a new conversation owned by the current user.
+        Creates a new conversation owned by the current user. A fork is owned by
+        the owner of the fork tree it joins.
 
         **Idempotency**: When a conversation ID is provided in the request, this
         operation is idempotent. If the exact same conversation already exists,
@@ -213,7 +214,8 @@ paths:
         The complete equivalence rule: all of `title`, `metadata`, `agentId`,
         `forkedAtConversationId`, `forkedAtEntryId` must match, and the
         authenticated user identity and client identity (derived from the
-        authentication token) must also match.
+        authentication token) must also match. A fork belongs to the owner of its
+        fork tree, so for forks any user with writer access to the tree matches.
       operationId: createConversation
       requestBody:
         required: true
@@ -2370,6 +2372,7 @@ components:
             ownerUserId:
               type: string
               readOnly: true
+              description: User who owns the conversation. A new fork gets the owner of its fork tree, not the user who created the fork.
             createdAt:
               type: string
               format: date-time
@@ -2510,7 +2513,7 @@ components:
               type: string
               nullable: true
               description: >-
-                ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation accessible to the authenticated user.
+                ID of the parent conversation to fork from. Required when creating a forked conversation. Must be an existing, non-archived conversation on which the authenticated user has writer access or higher; otherwise the request is refused with 403 and no conversation is created.
             forkedAtEntryId:
               type: string
               format: uuid
@@ -3241,7 +3244,7 @@ components:
         forkedAtConversationId:
           type: string
           description: >-
-            If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Ignored when the conversation already exists.
+            If the target conversation doesn't exist yet, auto-create it as a fork of this conversation. Requires writer access or higher on this conversation. Ignored when the conversation already exists.
         forkedAtEntryId:
           type: string
           format: uuid

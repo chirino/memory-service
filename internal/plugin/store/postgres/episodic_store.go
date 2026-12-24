@@ -16,12 +16,12 @@ import (
 	"github.com/chirino/memory-service/internal/dataencryption"
 	"github.com/chirino/memory-service/internal/episodic"
 	episodicqdrant "github.com/chirino/memory-service/internal/plugin/store/episodicqdrant"
+	"github.com/chirino/memory-service/internal/postgresdb"
 	registryepisodic "github.com/chirino/memory-service/internal/registry/episodic"
 	registrystore "github.com/chirino/memory-service/internal/registry/store"
 	internaltracing "github.com/chirino/memory-service/internal/tracing"
 	"github.com/google/uuid"
 	pgvec "github.com/pgvector/pgvector-go"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/plugin/opentelemetry/tracing"
 )
@@ -31,7 +31,7 @@ func init() {
 		Name: "postgres",
 		Loader: func(ctx context.Context) (registryepisodic.EpisodicStore, error) {
 			cfg := config.FromContext(ctx)
-			db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{})
+			db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{})
 			if err != nil {
 				return nil, fmt.Errorf("episodic store: failed to connect to postgres: %w", err)
 			}

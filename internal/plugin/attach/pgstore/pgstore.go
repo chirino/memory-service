@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/chirino/memory-service/internal/config"
+	"github.com/chirino/memory-service/internal/postgresdb"
 	registryattach "github.com/chirino/memory-service/internal/registry/attach"
 	"github.com/chirino/memory-service/internal/tempfiles"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -33,7 +33,7 @@ func load(ctx context.Context) (registryattach.AttachmentStore, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("pgstore: missing config in context")
 	}
-	db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{Logger: logger.Discard})
+	db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: %w", err)
 	}

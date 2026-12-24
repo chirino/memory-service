@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/log"
+	"github.com/chirino/memory-service/internal/postgresdb"
 	internaltracing "github.com/chirino/memory-service/internal/tracing"
 	"github.com/google/uuid"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"gorm.io/plugin/opentelemetry/tracing"
@@ -25,7 +25,7 @@ type PostgresKnowledgeStore struct {
 
 // OpenPostgresKnowledgeStore opens a new gorm.DB connection for the knowledge store.
 func OpenPostgresKnowledgeStore(ctx context.Context, dbURL string) (*PostgresKnowledgeStore, error) {
-	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{
+	db, err := postgresdb.Open(dbURL, &gorm.Config{
 		Logger: logger.Discard,
 	})
 	if err != nil {

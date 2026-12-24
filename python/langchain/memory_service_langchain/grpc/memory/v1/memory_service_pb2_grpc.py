@@ -207,7 +207,8 @@ class ConversationsServiceServicer(object):
         The complete equivalence rule: all of title, metadata, agent_id,
         forked_at_conversation_id, forked_at_entry_id must match, and the
         authenticated user identity and client identity (derived from the
-        authentication token) must also match.
+        authentication token) must also match. A fork belongs to the owner of its
+        fork tree, so for forks any user with writer access to the tree matches.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

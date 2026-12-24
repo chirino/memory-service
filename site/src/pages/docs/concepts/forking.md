@@ -27,6 +27,8 @@ The forked conversation:
 
 A fork is created implicitly when you append the first entry to a new conversation with fork metadata. Include `forkedAtConversationId` and `forkedAtEntryId` in the entry request body — if the target conversation doesn't exist yet, the service auto-creates it as a fork.
 
+Forking adds a conversation to a fork tree that every member can see, so it requires **writer** access or higher on the original conversation. A reader's request is refused with `403 Forbidden`.
+
 `forkedAtEntryId` is the first parent entry to exclude from the new branch. If you omit it, the fork is a blank slate that inherits no parent entries.
 
 Valid fork points are:
@@ -62,7 +64,7 @@ When you fork a conversation, the new conversation has:
 | ------------------------ | ---------------------------------------------- |
 | `forkedAtConversationId` | ID of the conversation where the fork occurred |
 | `forkedAtEntryId`        | Entry ID at which the fork diverged            |
-| `ownerUserId`            | Same owner as the original conversation        |
+| `ownerUserId`            | Owner of the fork tree, not the fork's creator |
 
 ## Fork Trees
 

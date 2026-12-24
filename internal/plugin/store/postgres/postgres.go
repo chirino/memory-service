@@ -21,6 +21,7 @@ import (
 	"github.com/chirino/memory-service/internal/model"
 	"github.com/chirino/memory-service/internal/plugin/store/sqlentry"
 	"github.com/chirino/memory-service/internal/plugin/store/sqlmembership"
+	"github.com/chirino/memory-service/internal/postgresdb"
 	registrycache "github.com/chirino/memory-service/internal/registry/cache"
 	registrymigrate "github.com/chirino/memory-service/internal/registry/migrate"
 	registrystore "github.com/chirino/memory-service/internal/registry/store"
@@ -29,7 +30,6 @@ import (
 	"github.com/chirino/memory-service/internal/txscope"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/plugin/opentelemetry/tracing"
@@ -40,7 +40,7 @@ func init() {
 		Name: "postgres",
 		Loader: func(ctx context.Context) (registrystore.MemoryStore, error) {
 			cfg := config.FromContext(ctx)
-			db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{})
+			db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{})
 			if err != nil {
 				return nil, fmt.Errorf("failed to connect to postgres: %w", err)
 			}
@@ -105,7 +105,7 @@ func (m *postgresMigrator) Migrate(ctx context.Context) error {
 		return nil // skip if not using postgres
 	}
 	log.Info("Running migration", "name", m.Name())
-	db, err := gorm.Open(postgres.Open(cfg.DBURL), &gorm.Config{})
+	db, err := postgresdb.Open(cfg.DBURL, &gorm.Config{})
 	if err != nil {
 		return fmt.Errorf("migration: failed to connect: %w", err)
 	}
@@ -349,10 +349,17 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: string(*forkedAtConversationID)}
 		}
 		sourceConv = &parent
-		// Verify user has access
-		if _, err := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelReader); err != nil {
-			return nil, err
+		// A fork adds a conversation to the shared fork tree, so it needs writer access.
+		accessLevel, accessErr := s.requireAccess(ctx, userID, parent.ConversationGroupID, model.AccessLevelWriter)
+		if accessErr != nil {
+			return nil, accessErr
 		}
+		callerAccessLevel = accessLevel
+		groupOwner, ownerErr := s.groupOwnerUserID(ctx, parent)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		ownerUserID = groupOwner
 		// Validate fork point entry exists
 		if forkedAtEntryID != nil {
 			var entry model.Entry
@@ -431,7 +438,9 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 		}
 
 		// 2. User isolation - another user owns this ID
-		if startedByConversationID == nil && existing.OwnerUserID != userID {
+		// A fork's owner is its tree's owner, so writers retry by tree, not by owner.
+		sameForkTree := forkedAtConversationID != nil && existing.ConversationGroupID == actualGroupID
+		if startedByConversationID == nil && !sameForkTree && existing.OwnerUserID != userID {
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: convID}
 		}
 
@@ -454,6 +463,11 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 		existingForMatch.StartedByEntryID = persistedStartedByEntryID
 
 		// 3. Compare complete creation request
+		if sameForkTree {
+			// BACKWARD COMPATIBILITY: remove in a future breaking release.
+			// Older forks store their creator as the owner; the tree already matches.
+			existingForMatch.OwnerUserID = ownerUserID
+		}
 		if !registrystore.ConversationsMatch(&existingForMatch, ownerUserID, clientID, title, decryptedTitle, metadata, agentID,
 			forkedAtConversationID, forkedAtEntryID, startedByConversationID, startedByEntryID) {
 			// Conflicting retry
@@ -561,7 +575,9 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 		}
 
 		// 2. User isolation - another user owns this ID
-		if startedByConversationID == nil && existing.OwnerUserID != userID {
+		// A fork's owner is its tree's owner, so writers retry by tree, not by owner.
+		sameForkTree := forkedAtConversationID != nil && existing.ConversationGroupID == actualGroupID
+		if startedByConversationID == nil && !sameForkTree && existing.OwnerUserID != userID {
 			return nil, &registrystore.NotFoundError{Resource: "conversation", ID: convID}
 		}
 
@@ -584,6 +600,11 @@ func (s *PostgresStore) createConversationWithID(ctx context.Context, userID str
 		existingForMatch.StartedByEntryID = persistedStartedByEntryID
 
 		// 3. Compare complete creation request
+		if sameForkTree {
+			// BACKWARD COMPATIBILITY: remove in a future breaking release.
+			// Older forks store their creator as the owner; the tree already matches.
+			existingForMatch.OwnerUserID = ownerUserID
+		}
 		if !registrystore.ConversationsMatch(&existingForMatch, ownerUserID, clientID, title, decryptedTitle, metadata, agentID,
 			forkedAtConversationID, forkedAtEntryID, startedByConversationID, startedByEntryID) {
 			// Conflicting retry
@@ -3751,6 +3772,23 @@ func (s *PostgresStore) AdminGetAttachmentByStorageKey(ctx context.Context, stor
 }
 
 // --- Helpers ---
+
+// groupOwnerUserID returns the owner of the conversation's fork tree. It reads
+// the membership because older forks store their creator as owner_user_id.
+func (s *PostgresStore) groupOwnerUserID(ctx context.Context, conv model.Conversation) (string, error) {
+	var owner model.ConversationMembership
+	result := s.dbFor(ctx).
+		Where("conversation_group_id = ? AND access_level = ?", conv.ConversationGroupID, model.AccessLevelOwner).
+		Limit(1).
+		Find(&owner)
+	if result.Error != nil {
+		return "", fmt.Errorf("failed to load conversation group owner: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return conv.OwnerUserID, nil
+	}
+	return owner.UserID, nil
+}
 
 func (s *PostgresStore) requireAccess(ctx context.Context, userID string, groupID uuid.UUID, minLevel model.AccessLevel) (model.AccessLevel, error) {
 	var m model.ConversationMembership

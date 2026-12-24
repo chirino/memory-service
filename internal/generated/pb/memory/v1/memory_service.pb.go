@@ -1391,7 +1391,9 @@ type CreateConversationRequest struct {
 	AgentId  *string                `protobuf:"bytes,3,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
 	// Optional client-supplied conversation ID. When provided, the server
 	// creates the conversation with this ID instead of generating one.
-	Id                     *string `protobuf:"bytes,4,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	Id *string `protobuf:"bytes,4,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	// Parent conversation to fork from. Requires writer access or higher on the
+	// parent; otherwise the call fails with PERMISSION_DENIED.
 	ForkedAtConversationId *string `protobuf:"bytes,5,opt,name=forked_at_conversation_id,json=forkedAtConversationId,proto3,oneof" json:"forked_at_conversation_id,omitempty"`
 	ForkedAtEntryId        []byte  `protobuf:"bytes,6,opt,name=forked_at_entry_id,json=forkedAtEntryId,proto3,oneof" json:"forked_at_entry_id,omitempty"` // UUID as 16-byte big-endian
 	unknownFields          protoimpl.UnknownFields
@@ -2222,7 +2224,8 @@ type CreateEntryRequest struct {
 	// forked_at_entry_id to fork at a specific point. Valid fork anchors are
 	// history entries and same-client-visible journal entries; context entries
 	// are invalid anchors. When unset, all source entries are excluded and the
-	// new entry becomes the first entry in the fork.
+	// new entry becomes the first entry in the fork. Requires writer access or
+	// higher on forked_at_conversation_id.
 	ForkedAtConversationId  *string `protobuf:"bytes,7,opt,name=forked_at_conversation_id,json=forkedAtConversationId,proto3,oneof" json:"forked_at_conversation_id,omitempty"`
 	ForkedAtEntryId         []byte  `protobuf:"bytes,8,opt,name=forked_at_entry_id,json=forkedAtEntryId,proto3,oneof" json:"forked_at_entry_id,omitempty"` // UUID as 16-byte big-endian
 	AgentId                 *string `protobuf:"bytes,9,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
