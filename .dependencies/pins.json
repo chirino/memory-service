@@ -270,6 +270,18 @@
       "reviewAfter": "when @tailwindcss/typography depends on a fixed version without an override"
     },
     {
+      "ecosystem": "npm",
+      "name": "css-select and css-what (svgo transitive)",
+      "pinnedVersion": "css-select 7.0.0, css-what 8.1.0",
+      "location": "site/package.json overrides",
+      "class": "user-defined",
+      "reason": "svgo 4.1.0 only accepts css-select 6 and css-what 7. Require the css-what 8.1.0 and domutils 4.1 security fixes. The site never loads svgo.",
+      "introducedBy": "dependency-update",
+      "introducedAt": "2026-12-24",
+      "reviewAfter": "when svgo depends on fixed versions without an override",
+      "verification": "npm run build in site and task test:site"
+    },
+    {
       "ecosystem": "maven",
       "name": "io.quarkus.platform:quarkus-bom",
       "pinnedVersion": "3.x (currently 3.40.2.1)",
