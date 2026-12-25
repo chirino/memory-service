@@ -170,38 +170,69 @@ func enrichGinOperationEvent(c *gin.Context, event *operationevent.Event) {
 func AdminAuditMiddleware(requireJustification bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		isAdminPath := strings.HasPrefix(c.Request.URL.Path, "/v1/admin") || strings.HasPrefix(c.Request.URL.Path, "/admin/v1")
-		if isAdminPath {
-			justification := c.Query("justification")
-			if justification == "" {
-				justification = c.GetHeader("X-Justification")
-			}
-			if requireJustification && justification == "" {
-				c.AbortWithStatusJSON(400, gin.H{"error": "justification is required"})
-				return
-			}
+		if !isAdminPath {
+			c.Next()
+			return
 		}
 
+		justification := c.Query("justification")
+		if justification == "" {
+			justification = c.GetHeader("X-Justification")
+		}
+		if requireJustification && justification == "" {
+			// The request is rejected before authentication runs, so no principal is known yet.
+			// Still record the attempt (path, request ID, source IP, status) so it is traceable.
+			c.AbortWithStatusJSON(400, gin.H{"error": "justification is required"})
+			logRESTAdminAudit(c, justification, c.Writer.Status())
+			return
+		}
+
+		// OperationRecoveryMiddleware runs before this middleware, so a handler panic would skip
+		// the record below. Record the attempt before re-panicking so recovery still handles it.
+		handlerReturned := false
+		defer func() {
+			if handlerReturned {
+				return // a failure writing the record below is not a handler panic
+			}
+			if recovered := recover(); recovered != nil {
+				code := http.StatusInternalServerError
+				if operationevent.IsConnectionAbortPanic(recovered) {
+					code = c.Writer.Status() // recovery treats this as a client disconnect, not a failure
+				}
+				recordAdminAuditBestEffort(func() { logRESTAdminAudit(c, justification, code) })
+				panic(recovered)
+			}
+		}()
 		c.Next()
-
-		if isAdminPath {
-			justification := c.Query("justification")
-			if justification == "" {
-				justification = c.GetHeader("X-Justification")
-			}
-			role := EffectiveAdminRole(c)
-			if role == "" {
-				role = "none"
-			}
-			log.Info("Admin audit",
-				"caller", c.GetString(ContextKeyUserID),
-				"role", role,
-				"method", c.Request.Method,
-				"path", c.Request.URL.Path,
-				"status", c.Writer.Status(),
-				"requestId", RequestIDFromGin(c),
-				"clientIP", c.ClientIP(),
-				"justification", justification,
-			)
-		}
+		handlerReturned = true
+		logRESTAdminAudit(c, justification, c.Writer.Status())
 	}
+}
+
+// maxAuditJustificationRunes bounds the justification written to an audit record so a very large
+// caller-supplied value cannot inflate log volume. Only the logged copy is truncated.
+const maxAuditJustificationRunes = 1024
+
+// BoundAuditJustification trims, truncates, and escapes a caller-supplied justification for
+// logging, so it cannot inflate log volume or end the record and start another one.
+func BoundAuditJustification(justification string) string {
+	return sanitizeAuditText(strings.TrimSpace(justification), maxAuditJustificationRunes)
+}
+
+func logRESTAdminAudit(c *gin.Context, justification string, statusCode int) {
+	role := EffectiveAdminRole(c)
+	if role == "" {
+		role = "none"
+	}
+	args := AuditPrincipalFields(c.GetString(ContextKeyUserID), c.GetString(ContextKeyClientID))
+	args = append(args,
+		"role", role,
+		"method", c.Request.Method,
+		"path", SanitizeAuditValue(c.Request.URL.Path),
+		"status", statusCode,
+		"requestId", RequestIDFromGin(c),
+		"clientIP", c.ClientIP(),
+		"justification", BoundAuditJustification(justification),
+	)
+	log.Info("Admin audit", args...)
 }

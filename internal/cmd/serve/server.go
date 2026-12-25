@@ -477,16 +477,7 @@ func BuildServer(ctx context.Context, cfg *config.Config) (*Server, error) {
 
 	// Set up gRPC server with auth interceptors.
 	grpcServer := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			tracing.GRPCUnaryServerInterceptor(tp, inboundProp, outboundProp),
-			security.GRPCRequestIDUnaryInterceptor(),
-			security.GRPCOperationUnaryInterceptor(),
-			security.GRPCSourceRateLimitUnaryInterceptor(rateLimiter),
-			security.GRPCUnaryInterceptorWithRateLimiter(resolver, rateLimiter),
-			userIDAsserter.GRPCUnaryInterceptor(),
-			security.GRPCIdentityRateLimitUnaryInterceptor(rateLimiter),
-			maxPageSizeUnaryInterceptor(cfg),
-		),
+		grpc.ChainUnaryInterceptor(grpcUnaryInterceptors(tp, inboundProp, outboundProp, resolver, rateLimiter, userIDAsserter, cfg)...),
 		grpc.ChainStreamInterceptor(
 			tracing.GRPCStreamServerInterceptor(tp, inboundProp, outboundProp),
 			security.GRPCRequestIDStreamInterceptor(),
@@ -567,6 +558,30 @@ type grpcPageRequest interface {
 
 type grpcLimitRequest interface {
 	GetLimit() int32
+}
+
+// grpcUnaryInterceptors returns the unary interceptor chain in execution order. Tests build the
+// chain through this function so they exercise the production order.
+func grpcUnaryInterceptors(
+	tp trace.TracerProvider,
+	inboundProp, outboundProp propagation.TextMapPropagator,
+	resolver *security.TokenResolver,
+	rateLimiter *security.RateLimiter,
+	userIDAsserter *security.UserIDAsserter,
+	cfg *config.Config,
+) []grpc.UnaryServerInterceptor {
+	return []grpc.UnaryServerInterceptor{
+		tracing.GRPCUnaryServerInterceptor(tp, inboundProp, outboundProp),
+		security.GRPCRequestIDUnaryInterceptor(),
+		security.GRPCOperationUnaryInterceptor(),
+		security.GRPCSourceRateLimitUnaryInterceptor(rateLimiter),
+		security.GRPCUnaryInterceptorWithRateLimiter(resolver, rateLimiter),
+		// Must follow authentication so the caller identity is available to the audit record.
+		security.GRPCAdminAuditUnaryInterceptor(),
+		userIDAsserter.GRPCUnaryInterceptor(),
+		security.GRPCIdentityRateLimitUnaryInterceptor(rateLimiter),
+		maxPageSizeUnaryInterceptor(cfg),
+	}
 }
 
 func maxPageSizeUnaryInterceptor(cfg *config.Config) grpc.UnaryServerInterceptor {

@@ -127,3 +127,28 @@ Feature: Trusted client user identity assertion over gRPC
       """
     Then the gRPC response should not have an error
     And the gRPC response field "auth.userIdAssertionEnabled" should be true
+
+  Scenario: Trusted client without an admin role cannot use an asserted user to inspect admin APIs
+    Given API key "agent-api-key-1" maps to client "agent"
+    And client "agent" is trusted to assert user IDs
+    And memory-service is running with API keys and no OIDC
+    And I use gRPC metadata:
+      | x-api-key | agent-api-key-1 |
+      | x-user-id | alice           |
+    When I send gRPC request "AdminConversationsService/ListConversations" with body:
+      """
+      """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "conversations"
+    And an admin audit record should contain all of:
+      """
+      clientID=agent
+      role=none
+      status=PermissionDenied
+      ListConversations
+      """
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+      """
+      conversation_id: "00000000-0000-0000-0000-000000000001"
+      """
+    Then the gRPC response should have status "PERMISSION_DENIED"

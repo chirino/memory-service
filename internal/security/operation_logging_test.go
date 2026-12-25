@@ -728,3 +728,124 @@ func TestGRPCOperationStreamStartRecordCarriesTraceContext(t *testing.T) {
 	require.Contains(t, startLog, "traceID="+traceID.String(),
 		"start record must carry traceID so long-lived streams are correlatable while active")
 }
+
+// Admin audit records must identify the authenticated client as well as the user,
+// including API-key-only service principals that have no user ID.
+func TestAdminAuditRecordsAuthenticatedClientAndUser(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name         string
+		userID       string
+		clientID     string
+		wantCaller   string
+		wantClientID string
+	}{
+		{name: "user and client", userID: "admin-user", clientID: "agent-client", wantCaller: `userID=admin-user`, wantClientID: `clientID=agent-client`},
+		{name: "api-key-only service principal", userID: "", clientID: "ops-client", wantCaller: `userID=""`, wantClientID: `clientID=ops-client`},
+		{name: "user without client", userID: "admin-user", clientID: "", wantCaller: `userID=admin-user`, wantClientID: `clientID=""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			log.SetOutput(&output)
+			log.SetReportTimestamp(false)
+			t.Cleanup(func() {
+				log.SetOutput(os.Stderr)
+				log.SetReportTimestamp(true)
+			})
+
+			router := gin.New()
+			router.Use(RequestIDMiddleware(), AdminAuditMiddleware(false))
+			router.GET("/v1/admin/conversations/:conversationId", func(c *gin.Context) {
+				setGinIdentity(c, &Identity{UserID: tt.userID, ClientID: tt.clientID, Roles: map[string]bool{RoleAuditor: true}})
+				c.Status(http.StatusNoContent)
+			})
+			request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations/conversation-1", nil)
+			request.Header.Set(HeaderRequestID, "audit-client-request")
+			router.ServeHTTP(httptest.NewRecorder(), request)
+
+			line := output.String()
+			for _, want := range []string{"Admin audit", tt.wantCaller, tt.wantClientID, "role=auditor", "requestId=audit-client-request", "path=/v1/admin/conversations/conversation-1"} {
+				require.Contains(t, line, want)
+			}
+		})
+	}
+}
+
+func TestAdminAuditRecordsJustificationRejectedRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	build := func(requireJustification bool) (*gin.Engine, *bytes.Buffer) {
+		var output bytes.Buffer
+		log.SetOutput(&output)
+		log.SetReportTimestamp(false)
+		t.Cleanup(func() {
+			log.SetOutput(os.Stderr)
+			log.SetReportTimestamp(true)
+		})
+		router := gin.New()
+		router.Use(RequestIDMiddleware(), AdminAuditMiddleware(requireJustification))
+		router.GET("/v1/admin/conversations", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/v1/conversations", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		return router, &output
+	}
+
+	t.Run("missing justification is rejected with 400 and recorded", func(t *testing.T) {
+		router, output := build(true)
+		request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations", nil)
+		request.Header.Set(HeaderRequestID, "rejected-request")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusBadRequest, recorder.Code, "response behavior must be unchanged")
+		for _, want := range []string{"Admin audit", "role=none", "status=400", "requestId=rejected-request", "path=/v1/admin/conversations"} {
+			require.Contains(t, output.String(), want)
+		}
+		require.Equal(t, 1, strings.Count(output.String(), "Admin audit"))
+	})
+
+	t.Run("supplied justification passes through and is recorded once", func(t *testing.T) {
+		router, output := build(true)
+		request := httptest.NewRequest(http.MethodGet, "/v1/admin/conversations?justification=ticket-1", nil)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusNoContent, recorder.Code)
+		require.Contains(t, output.String(), "justification=ticket-1")
+		require.Equal(t, 1, strings.Count(output.String(), "Admin audit"))
+	})
+
+	t.Run("non-admin paths are never audited", func(t *testing.T) {
+		router, output := build(true)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/conversations", nil))
+
+		require.Equal(t, http.StatusNoContent, recorder.Code)
+		require.Empty(t, output.String())
+	})
+}
+
+func TestAdminAuditRESTBoundsLoggedJustificationOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	log.SetReportTimestamp(false)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetReportTimestamp(true)
+	})
+	seen := ""
+	router := gin.New()
+	router.Use(RequestIDMiddleware(), AdminAuditMiddleware(true))
+	router.GET("/v1/admin/conversations", func(c *gin.Context) {
+		seen = c.Query("justification")
+		c.Status(http.StatusNoContent)
+	})
+	oversized := strings.Repeat("y", maxAuditJustificationRunes*3)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/admin/conversations?justification="+oversized, nil))
+
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+	require.Equal(t, oversized, seen, "the request must still see the full justification")
+	require.Contains(t, output.String(), "[truncated]")
+	require.Less(t, output.Len(), maxAuditJustificationRunes+600)
+}
