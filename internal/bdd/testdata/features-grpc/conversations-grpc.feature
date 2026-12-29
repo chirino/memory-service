@@ -398,3 +398,134 @@ Feature: Conversations gRPC API
     """
     Then the gRPC response should not have an error
     And the gRPC response field "archived" should be true
+
+  Scenario: Admin gRPC inspection is recorded with principal, role, target and justification
+    Given there is a conversation owned by "bob"
+    And I am authenticated as admin user "alice"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    justification: "grpc-case-42"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    userID=alice
+    role=admin
+    status=OK
+    /memory.v1.AdminConversationsService/GetConversation
+    conversationID=${conversationId}
+    justification=grpc-case-42
+    """
+
+  Scenario: Auditor gRPC inspection is recorded with the auditor role
+    Given there is a conversation owned by "bob"
+    And I am authenticated as auditor user "charlie"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    userID=charlie
+    role=auditor
+    conversationID=${conversationId}
+    """
+
+  Scenario: Denied non-admin gRPC inspection is recorded as role none and returns no content
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "id"
+    And an admin audit record should contain all of:
+    """
+    userID=bob
+    role=none
+    status=PermissionDenied
+    conversationID=${conversationId}
+    """
+    And no admin audit record should contain all of:
+    """
+    userID=bob
+    role=admin
+    conversationID=${conversationId}
+    """
+
+  Scenario: Non-admin cannot list conversations through the admin gRPC service
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminConversationsService/ListConversations" with body:
+    """
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "conversations"
+    And an admin audit record should contain all of:
+    """
+    userID=bob
+    role=none
+    ListConversations
+    status=PermissionDenied
+    """
+
+  Scenario: Admin gRPC inspection records a client-supplied non-UUID conversation ID
+    Given set "stringTargetSuffix" to a new UUID
+    When I send gRPC request "ConversationsService/CreateConversation" with body:
+    """
+    id: "audit-target-${stringTargetSuffix}"
+    title: "String ID target"
+    """
+    Then the gRPC response should not have an error
+    Given I am authenticated as admin user "alice"
+    When I send gRPC request "AdminConversationsService/GetConversation" with body:
+    """
+    conversation_id: "audit-target-${stringTargetSuffix}"
+    """
+    Then the gRPC response should not have an error
+    And an admin audit record should contain all of:
+    """
+    userID=alice
+    role=admin
+    conversationID=audit-target-${stringTargetSuffix}
+    """
+
+  Scenario: Non-admin cannot inspect entries through the admin gRPC service
+    Given there is a conversation owned by "bob"
+    And I am authenticated as user "bob"
+    When I send gRPC request "AdminEntriesService/ListEntries" with body:
+    """
+    conversation_id: "${conversationId}"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And the gRPC response should not contain field "entries"
+    And an admin audit record should contain all of:
+    """
+    userID=bob
+    role=none
+    AdminEntriesService/ListEntries
+    status=PermissionDenied
+    conversationID=${conversationId}
+    """
+
+  Scenario: Non-admin cannot inspect memories through the admin gRPC service
+    Given I am authenticated as user "bob"
+    When I send gRPC request "AdminMemoriesService/ListMemories" with body:
+    """
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    When I send gRPC request "AdminMemoriesService/GetMemory" with body:
+    """
+    id: "0123456789abcdef"
+    """
+    Then the gRPC response should have status "PERMISSION_DENIED"
+    And an admin audit record should contain all of:
+    """
+    userID=bob
+    role=none
+    AdminMemoriesService/GetMemory
+    status=PermissionDenied
+    """

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Admin audit log changes
+
+`Admin audit` log entries are metadata-only operational log lines, not an immutable or tamper-evident audit trail. This release changes them as follows. Responses, status codes, and configuration are unchanged.
+
+- **The `caller` field is renamed `userID`** on every `Admin audit` entry. `caller` is a reserved key of the logging library, which writes it as `<value>` without escaping, so a user ID containing a newline could forge a second log line in the text format. Update log parsers, dashboards, and alerts that match `caller` or the `<user>` form. `userID`, `clientID`, `path`, and `justification` are now bounded and escape control characters as `\uXXXX`, so a value can no longer end a record or start another one.
+- REST, memory-kind, and admin event-stream entries gain a `clientID` field (the authenticated client). On REST entries it follows `userID`. Parsers that match fields by position instead of by key must be updated.
+- The gRPC admin inspection services (`AdminConversationsService`, `AdminEntriesService`, `AdminMemoriesService`) now write an `Admin audit` entry per call, including denied calls (`role=none`). Dashboards or alerts that count `Admin audit` lines will see more of them.
+- gRPC `SubscribeEvents` with admin scope now writes an `event_stream_open` entry on every accepted subscription (previously only when a justification was supplied) and an `event_stream_close` entry with the final `status` when the stream ends. Rejected subscriptions write no entry.
+- REST admin requests rejected with `400` because `--admin-require-justification` is set are now recorded.
+- Admin requests whose handler panics are now recorded (status `500` on REST, `Internal` on gRPC). The response and the operation event are unchanged.
+
+See the Admin APIs documentation page (`/docs/concepts/admin-apis/`) for the fields and coverage.
+
 ### Breaking processor authentication change
 
 `process clickhouse` and `process turn-traces` no longer accept `--bearer-token` or read `MEMORY_SERVICE_BEARER_TOKEN`. Replace fixed tokens with OAuth2 client credentials or an API key. Set `--client-id`, one of `--oidc-issuer` and `--oidc-token-url`, and either `MEMORY_SERVICE_PROCESS_OIDC_CLIENT_SECRET` or `--oidc-client-secret-file`. One background worker renews tokens before expiry. Requests keep using a valid token during renewal. Expired or rejected tokens wait for the shared renewal with request cancellation and deadlines. Rejected tokens trigger one retry with a new grant. API keys and OIDC settings cannot be combined.

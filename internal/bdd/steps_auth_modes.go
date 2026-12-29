@@ -63,6 +63,7 @@ func init() {
 		ctx.Step(`^API key "([^"]*)" maps to client "([^"]*)"$`, am.apiKeyMapsToClient)
 		ctx.Step(`^client "([^"]*)" has the "([^"]*)" role$`, am.clientHasRole)
 		ctx.Step(`^client "([^"]*)" is trusted to assert user IDs$`, am.clientIsTrustedToAssertUserIDs)
+		ctx.Step(`^admin justification is required$`, am.adminJustificationIsRequired)
 		// Credential steps
 		ctx.Step(`^I authenticate with API key header "([^"]*)"$`, am.authenticateWithAPIKeyHeader)
 		ctx.Step(`^I authenticate with bearer API key "([^"]*)"$`, am.authenticateWithBearerAPIKey)
@@ -87,6 +88,7 @@ type authModeSteps struct {
 	apiKeys              map[string]string       // key → clientID (configured for this scenario's server)
 	clientRoles          map[string]string       // clientID → role
 	trustedUserIDClients []string                // clients allowed to assert X-User-ID
+	requireJustification bool                    // admin calls must supply a justification
 }
 
 func (am *authModeSteps) cleanup() {
@@ -109,6 +111,11 @@ func (am *authModeSteps) buildBaseConfig() (config.Config, error) {
 	cfg.AttachType = "db"
 	cfg.SearchSemanticEnabled = false
 	cfg.SearchFulltextEnabled = false
+	// Each scenario starts its own server against one shared Postgres, and Server.Shutdown does not
+	// close the database pool. Retain no idle connections so abandoned servers do not accumulate
+	// them and exhaust the database's max_connections as the scenario count grows.
+	cfg.DBMaxOpenConns = 5
+	cfg.DBMaxIdleConns = 0
 	cfg.Listener.Port = 0
 	cfg.Listener.EnableTLS = false
 	return cfg, nil
@@ -145,6 +152,7 @@ func (am *authModeSteps) buildOIDCConfig() (config.Config, error) {
 func (am *authModeSteps) startServer(cfg *config.Config) error {
 	am.cleanup()
 	cfg.TrustedUserIDClients = strings.Join(am.trustedUserIDClients, ",")
+	cfg.RequireJustification = am.requireJustification
 	ctx := config.WithContext(context.Background(), cfg)
 	srv, err := serve.StartServer(ctx, cfg)
 	if err != nil {
@@ -154,6 +162,11 @@ func (am *authModeSteps) startServer(cfg *config.Config) error {
 	am.s.Extra["grpcAddr"] = fmt.Sprintf("localhost:%d", srv.Running.Port)
 	am.resolver = serve.GetTokenResolver(srv)
 	am.shutdown = func() { _ = srv.Shutdown(context.Background()) }
+	return nil
+}
+
+func (am *authModeSteps) adminJustificationIsRequired() error {
+	am.requireJustification = true
 	return nil
 }
 

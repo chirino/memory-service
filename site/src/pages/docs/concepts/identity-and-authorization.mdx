@@ -160,7 +160,9 @@ Global roles can be assigned from OIDC token roles, explicit user IDs, or client
 
 An admin or auditor can inspect every user's conversations, but must use the Admin APIs. Holding a global role does not turn a normal user endpoint into an unscoped endpoint.
 
-Every Admin API call produces an audit record. Justification can be made mandatory with <Cfg p="--admin-require-justification" e="MEMORY_SERVICE_ADMIN_REQUIRE_JUSTIFICATION" />. See [Admin APIs](/docs/concepts/admin-apis/) for endpoint behavior.
+Administrative inspection is global, not tenant-scoped. These roles are not limited to a tenant, application, or conversation, and Memory Service has no per-tenant or per-conversation operator restriction. Customer-facing identities, and the client identity an end-user application authenticates with, should never be granted `admin` or `auditor`.
+
+Admin API calls write a metadata-only `Admin audit` log entry that records the authenticated user, authenticated client, role, request ID, target, and any justification. It is an operational log, not an immutable or tamper-evident operator-read audit. Justification can be made mandatory with <Cfg p="--admin-require-justification" e="MEMORY_SERVICE_ADMIN_REQUIRE_JUSTIFICATION" />. See [Admin APIs](/docs/concepts/admin-apis/#justification-and-audit-logging) for the fields, coverage, and examples.
 
 #### What the Indexer Role Can Do
 

@@ -418,6 +418,12 @@ func (e *grpcEventSteps) adminRequest(query string) (*pb.SubscribeEventsRequest,
 	if value := q.Get("initial_state"); value != "" {
 		req.InitialState = &value
 	}
+	if q.Has("justification") { // an explicit empty value sends no justification
+		req.Justification = nil
+		if value := q.Get("justification"); value != "" {
+			req.Justification = &value
+		}
+	}
 	return req, nil
 }
 func (e *grpcEventSteps) adminGRPCEventStreamWithQuery(user, query string) error {

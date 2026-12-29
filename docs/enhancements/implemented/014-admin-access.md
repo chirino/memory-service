@@ -516,7 +516,7 @@ When I call GET "/v1/admin/conversations"
 When I call GET "/v1/admin/conversations?userId=bob&includeArchived=true"
 When I call DELETE "/v1/admin/conversations/{conversationId}" with justification "ticket #123"
 When I call POST "/v1/admin/conversations/{conversationId}/restore" with justification "recovery"
-Then the admin audit log should contain "listConversations"
+Then the admin audit log for the last response should contain "path=/v1/admin/conversations"
 ```
 
 ### 14. Site Documentation

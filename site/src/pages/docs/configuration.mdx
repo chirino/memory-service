@@ -963,6 +963,8 @@ grants a role, the caller has that role.
 | `auditor` | Read-only    | View any user's conversations, attachments, and memories; search system-wide. Cannot modify data.                                  |
 | `indexer` | Index only   | Read full unindexed history entries system-wide and set or replace their searchable indexed text. Does not grant other Admin APIs. |
 
+These roles are global. They are not tenant-scoped, and there is no per-tenant or per-conversation operator restriction, so grant `admin` and `auditor` only to dedicated operational identities and never to customer-facing users or clients. Admin calls are recorded in a metadata-only operational log, not an immutable audit trail. See [Admin APIs](/docs/concepts/admin-apis/#justification-and-audit-logging).
+
 ### Role Assignment
 
 Roles can be assigned through three complementary mechanisms:
